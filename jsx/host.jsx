@@ -1,7 +1,7 @@
 // Audio Splitter — lado de Premiere (ExtendScript, ES3)
 // Layon Studio · VibeCoded by Chus with Claude Opus 5.5
 
-var AS_VERSION = "0.1.2";
+var AS_VERSION = "0.1.3";
 
 // ---------- JSON mínimo (ExtendScript no siempre trae JSON) ----------
 function AS_q(s) {

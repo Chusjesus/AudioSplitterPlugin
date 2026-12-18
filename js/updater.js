@@ -83,14 +83,45 @@
     return null;
   }
 
+  function tail(t) { return String(t || "").trim().split(/\r?\n/).filter(Boolean).slice(-2).join(" "); }
+  function bigEnough(f) { try { return fs.statSync(f).size > 1000; } catch (e) { return false; } }
+
+  // Descarga probando varias direcciones y dos descargadores (curl y PowerShell)
+  async function download(c, ref, dest, cwd) {
+    var t = token(), errs = [];
+    var urls = t
+      ? [api(c, "/zipball/" + encodeURIComponent(ref))]
+      : ["https://codeload.github.com/" + c.owner + "/" + c.repo + "/zip/refs/heads/" + encodeURIComponent(ref),
+         api(c, "/zipball/" + encodeURIComponent(ref)),
+         "https://github.com/" + c.owner + "/" + c.repo + "/archive/refs/heads/" + encodeURIComponent(ref) + ".zip"];
+    for (var i = 0; i < urls.length; i++) {
+      try { fs.unlinkSync(dest); } catch (e) {}
+      var a = ["-L", "--fail", "-sS", "--retry", "2", "--connect-timeout", "20", "--max-time", "300", "-H", "User-Agent: AudioSplitter"];
+      if (t && urls[i].indexOf("api.github.com") >= 0) a.push("-H", "Authorization: Bearer " + t);
+      var r = await AS.engine.run("curl.exe", a.concat(["-o", dest, urls[i]]), { cwd: cwd });
+      if (r.code === 0 && bigEnough(dest)) return;
+      errs.push("curl (" + r.code + "): " + tail(r.err));
+    }
+    for (var j = 0; j < urls.length; j++) {
+      try { fs.unlinkSync(dest); } catch (e) {}
+      var hdr = "@{'User-Agent'='AudioSplitter'" + (t ? "; 'Authorization'='Bearer " + t.replace(/'/g, "") + "'" : "") + "}";
+      var cmd = "$ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; " +
+        "Invoke-WebRequest -UseBasicParsing -Uri " + q(urls[j]) + " -OutFile " + q(dest) + " -Headers " + hdr;
+      var r2 = await AS.engine.run("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", cmd], { cwd: cwd });
+      if (r2.code === 0 && bigEnough(dest)) return;
+      errs.push("PowerShell: " + tail(r2.err));
+    }
+    throw new Error("No se pudo descargar la actualización. " + errs.slice(0, 1).concat(errs.slice(-1)).join(" | "));
+  }
+
   // Descarga el código de GitHub y reemplaza los archivos del panel
   U.apply = async function (info) {
     var c = U.config();
     var tmp = path.join(os.tmpdir(), "audiosplitter_update_" + Date.now());
     fs.mkdirSync(tmp, { recursive: true });
     var zip = path.join(tmp, "update.zip");
-    var r = await AS.engine.run("curl.exe", curlArgs(["-o", zip, api(c, "/zipball/" + encodeURIComponent(info.ref))]), { cwd: tmp });
-    if (r.code !== 0) throw new Error("No se pudo descargar la actualización.");
+    await download(c, info.ref || c.branch || "main", zip, tmp);
+    var r;
     var out = path.join(tmp, "x");
     r = await AS.engine.run("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
       "Expand-Archive -Force -LiteralPath " + q(zip) + " -DestinationPath " + q(out)], { cwd: tmp });

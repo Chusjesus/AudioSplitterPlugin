@@ -1,5 +1,5 @@
 {
-  "version": "0.1.2",
-  "notes": "Elige dónde guardar los audios, y en jobs de TubeScience se guardan solos en 04_Audio > 01_Production_Audio.",
+  "version": "0.1.3",
+  "notes": "Actualizaciones más confiables: si una descarga falla prueba otras rutas y te dice el motivo.",
   "ref": "main"
 }

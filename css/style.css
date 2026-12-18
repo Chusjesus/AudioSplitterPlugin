@@ -267,3 +267,4 @@ main::-webkit-scrollbar-thumb, .setup::-webkit-scrollbar-thumb { background: var
 }
 .path.missing { color: var(--warn); direction: ltr; font-family: inherit; }
 .path.note { direction: ltr; font-family: inherit; }
+.ts-badge { margin-top: 6px; padding: 5px 8px; border-radius: 7px; font-size: 10.5px; color: var(--teal); background: rgba(94, 234, 212, .1); border: 1px solid rgba(94, 234, 212, .25); }

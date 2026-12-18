@@ -170,19 +170,48 @@
   // ---------------------------------------------------------- dónde guardar --
   function projKey() { return (projectPath || "(sin guardar)").toLowerCase(); }
   function projectRoot() {
+    var ts = tsAudioDir();
+    if (ts) return ts;
     return projectPath ? path.join(path.dirname(projectPath), "Audio Splitter")
                        : path.join(os.homedir(), "Documents", "Audio Splitter");
+  }
+  // Job de TubeScience: <job>\01_Project_Files\...\proyecto.prproj  ->  <job>\04_Audio\01_Production_Audio
+  function findChild(dir, re) {
+    try {
+      var items = fs.readdirSync(dir);
+      for (var i = 0; i < items.length; i++) {
+        if (re.test(items[i]) && fs.statSync(path.join(dir, items[i])).isDirectory()) return path.join(dir, items[i]);
+      }
+    } catch (e) {}
+    return "";
+  }
+  var tsCache = { key: null, dir: "" };
+  function tsAudioDir() {
+    if (!projectPath) return "";
+    if (tsCache.key === projectPath) return tsCache.dir;
+    var dir = path.dirname(projectPath), found = "";
+    for (var up = 0; up < 5 && dir; up++) {
+      var audio = findChild(dir, /^04[\s_-]*audio$/i);
+      if (audio) { found = findChild(audio, /^01[\s_-]*production[\s_-]*audio$/i); if (found) break; }
+      var parent = path.dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+    tsCache = { key: projectPath, dir: found };
+    return found;
   }
   function customDir() { return S.customDirs[projKey()] || ""; }
   function renderSave() {
     setSeg("segSave", S.save);
     var el = $("savePath"), txt = "", missing = false;
+    var isTS = S.save === "project" && !!tsAudioDir();
     if (S.save === "project") txt = projectRoot() + (projectPath ? "" : "  (guarda el proyecto primero)");
     else if (S.save === "source") txt = "La misma carpeta donde está cada clip original";
     else { txt = customDir(); if (!txt) { txt = "Elige una carpeta para este proyecto"; missing = true; } }
     el.textContent = txt;
     el.title = txt;
     el.className = "path" + (missing ? " missing" : S.save === "source" ? " note" : "");
+    $("tsBadge").hidden = !isTS;
     $("pickDir").hidden = S.save !== "custom";
     $("pickDir").textContent = customDir() ? "Cambiar" : "Elegir";
   }
@@ -210,6 +239,7 @@
   function outDirFor(c) {
     if (S.save === "source") return path.dirname(c.path);
     if (S.save === "custom") return customDir();
+    if (tsAudioDir()) return tsAudioDir();
     return path.join(projectRoot(), safeName(c.name.replace(/\.[^.]+$/, "")));
   }
   async function refreshProject() {

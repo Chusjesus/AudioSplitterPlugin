@@ -1,5 +1,5 @@
 {
-  "version": "0.1.1",
-  "notes": "Ahora puedes elegir dónde se guardan los audios: carpeta del proyecto, junto al original u otra carpeta (se recuerda por proyecto).",
+  "version": "0.1.2",
+  "notes": "Elige dónde guardar los audios, y en jobs de TubeScience se guardan solos en 04_Audio > 01_Production_Audio.",
   "ref": "main"
 }

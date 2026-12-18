@@ -33,11 +33,14 @@
   S.mute = S.mute !== undefined ? S.mute : true;
   S.quality = S.quality || "normal";
   S.format = S.format || "wav";
+  S.save = S.save || "project";          // project | source | custom
+  S.customDirs = S.customDirs || {};     // carpeta elegida, por proyecto
   function save() { AS.store.set("settings", S); }
 
   var clips = [];
   var busy = false, cancelled = false;
   var lastOutDir = "";
+  var projectPath = "";
 
   // ---------------------------------------------------------- utilidades --
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
@@ -164,7 +167,57 @@
       (S.mode === "clean" ? "Limpiar " : "Separar ") + n + (n === 1 ? " clip" : " clips");
   }
 
-  function renderAll() { renderModes(); renderStems(); renderClean(); renderDest(); renderClips(); }
+  // ---------------------------------------------------------- dónde guardar --
+  function projKey() { return (projectPath || "(sin guardar)").toLowerCase(); }
+  function projectRoot() {
+    return projectPath ? path.join(path.dirname(projectPath), "Audio Splitter")
+                       : path.join(os.homedir(), "Documents", "Audio Splitter");
+  }
+  function customDir() { return S.customDirs[projKey()] || ""; }
+  function renderSave() {
+    setSeg("segSave", S.save);
+    var el = $("savePath"), txt = "", missing = false;
+    if (S.save === "project") txt = projectRoot() + (projectPath ? "" : "  (guarda el proyecto primero)");
+    else if (S.save === "source") txt = "La misma carpeta donde está cada clip original";
+    else { txt = customDir(); if (!txt) { txt = "Elige una carpeta para este proyecto"; missing = true; } }
+    el.textContent = txt;
+    el.title = txt;
+    el.className = "path" + (missing ? " missing" : S.save === "source" ? " note" : "");
+    $("pickDir").hidden = S.save !== "custom";
+    $("pickDir").textContent = customDir() ? "Cambiar" : "Elegir";
+  }
+  async function pickFolder() {
+    var start = customDir() || (projectPath ? path.dirname(projectPath) : "");
+    var picked = "";
+    try {
+      if (window.cep && window.cep.fs && window.cep.fs.showOpenDialogEx) {
+        var r = window.cep.fs.showOpenDialogEx(false, true, "Elige dónde guardar los audios separados", start);
+        if (r && r.data && r.data.length) picked = r.data[0];
+        else if (r && r.err === 0) return ""; // canceló
+      }
+    } catch (e) {}
+    if (!picked) {
+      var h = await AS.hostJSON("AS_pickFolder(" + AS.jsStr(start) + ")");
+      picked = h && h.ok ? h.path : "";
+    }
+    if (picked) {
+      S.customDirs[projKey()] = picked; save();
+      toast("Los audios de este proyecto se guardarán en: " + picked);
+    }
+    renderSave();
+    return picked;
+  }
+  function outDirFor(c) {
+    if (S.save === "source") return path.dirname(c.path);
+    if (S.save === "custom") return customDir();
+    return path.join(projectRoot(), safeName(c.name.replace(/\.[^.]+$/, "")));
+  }
+  async function refreshProject() {
+    var info = await AS.hostJSON("AS_info()");
+    if (info && info.ok && info.projectPath !== projectPath) { projectPath = info.projectPath || ""; renderSave(); }
+  }
+
+  function renderAll() { renderModes(); renderStems(); renderClean(); renderDest(); renderSave(); renderClips(); }
 
   // ---------------------------------------------------------- selección --
   var polling = null;
@@ -175,6 +228,7 @@
       clips = [];
       if (manual) toast(r && r.code === "no_sequence" ? "Abre una secuencia primero." : "No pude leer la selección.", true);
     } else {
+      if (r.projectPath !== undefined && r.projectPath !== projectPath) { projectPath = r.projectPath; renderSave(); }
       var key = JSON.stringify(r.items.map(function (c) { return c.nodeId + c["in"] + c.out; }));
       if (key === JSON.stringify(clips.map(function (c) { return c.nodeId + c["in"] + c.out; })) && !manual) return;
       clips = r.items;
@@ -183,14 +237,6 @@
   }
 
   // ---------------------------------------------------------- separar --
-  async function outRoot() {
-    var info = await AS.hostJSON("AS_info()");
-    var dir = "";
-    if (info && info.projectPath) dir = path.join(path.dirname(info.projectPath), "Audio Splitter");
-    if (!dir) dir = path.join(os.homedir(), "Documents", "Audio Splitter");
-    return dir;
-  }
-
   function setProgress(label, frac, clipText) {
     if (label) $("progStep").textContent = label;
     var p = Math.max(0, Math.min(1, frac || 0));
@@ -215,12 +261,16 @@
     showDock("busy");
     setProgress("Preparando…", 0, "");
 
-    var root = await outRoot();
-    lastOutDir = root;
+    await refreshProject();
+    if (S.save === "custom" && !customDir()) {
+      var picked = await pickFolder();
+      if (!picked) { busy = false; showDock("idle"); updateRunButton(); toast("Elige una carpeta para guardar los audios."); return; }
+    }
     var modeName = MODES[S.mode].name;
     var jobClips = clips.map(function (c, i) {
-      return { id: i, name: c.name, path: c.path, "in": c["in"], out: c.out, outdir: path.join(root, safeName(c.name.replace(/\.[^.]+$/, ""))) };
+      return { id: i, name: c.name, path: c.path, "in": c["in"], out: c.out, outdir: outDirFor(c) };
     });
+    lastOutDir = jobClips[0].outdir;
     var cleanOn = $("optDenoise").checked;
     var job = {
       mode: S.mode, keep: keep,
@@ -308,6 +358,7 @@
   function showMain() {
     $("setup").hidden = true; $("main").hidden = false; $("dock").hidden = false;
     renderAll();
+    refreshProject();
     readSelection(false);
     clearInterval(polling);
     polling = setInterval(function () { if (!busy && document.visibilityState !== "hidden") readSelection(false); }, 1800);
@@ -411,7 +462,19 @@
     $("cancelBtn").addEventListener("click", function () { cancelled = true; E.cancel(); $("progStep").textContent = "Cancelando…"; });
     $("doneOk").addEventListener("click", function () { showDock("idle"); readSelection(true); });
     $("doneOpen").addEventListener("click", function () { if (lastOutDir) AS.openFolder(lastOutDir); });
-    $("openOutBtn").addEventListener("click", async function () { AS.openFolder(lastOutDir || await outRoot()); });
+    $("openOutBtn").addEventListener("click", function () {
+      if (S.save === "project") return AS.openFolder(projectRoot());
+      if (S.save === "custom") return customDir() ? AS.openFolder(customDir()) : pickFolder();
+      if (lastOutDir) return AS.openFolder(lastOutDir);
+      if (clips.length) return AS.openFolder(path.dirname(clips[0].path));
+      toast("Selecciona un clip para saber cuál es su carpeta.");
+    });
+    $("segSave").addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      S.save = b.getAttribute("data-v"); save(); renderSave();
+      if (S.save === "custom" && !customDir()) pickFolder();
+    });
+    $("pickDir").addEventListener("click", function () { pickFolder(); });
     $("openModelsBtn").addEventListener("click", function () { AS.openFolder(E.base); });
     $("installBtn").addEventListener("click", install);
     $("checkUpd").addEventListener("click", function () { checkUpdates(true); });

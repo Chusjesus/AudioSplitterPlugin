@@ -116,6 +116,19 @@
         <span class="row-text"><b>Silenciar el audio original</b><small>Lo desactiva, no lo borra</small></span>
         <span class="switch"><input type="checkbox" id="optMute"><i></i></span>
       </label>
+      <div class="save-block">
+        <span class="row-text"><b>Guardar los audios en</b></span>
+        <div class="seg wide three" id="segSave">
+          <button data-v="project">Carpeta del proyecto</button><button data-v="source">Junto al original</button><button data-v="custom">Otra carpeta…</button>
+        </div>
+        <div class="path-line">
+          <span class="path" id="savePath" title="">…</span>
+          <button class="btn-mini ghost" id="pickDir" hidden>Cambiar</button>
+          <button class="icon-btn" id="openOutBtn" title="Abrir carpeta">
+            <svg viewBox="0 0 16 16"><path d="M2 4.5h4l1.5 1.5H14v6.5H2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+      </div>
       <details class="adv">
         <summary>Opciones avanzadas</summary>
         <div class="row">
@@ -126,12 +139,9 @@
           <span class="row-text"><b>Formato</b><small>FLAC pesa la mitad, misma calidad</small></span>
           <div class="seg" id="segFormat"><button data-v="wav">WAV</button><button data-v="flac">FLAC</button></div>
         </div>
-        <div class="row col">
-          <span class="row-text"><b>Dónde se guardan</b><small id="outHint">Junto a tu proyecto, en la carpeta “Audio Splitter”</small></span>
-          <div class="row-actions">
-            <button class="btn-mini ghost" id="openOutBtn">Abrir carpeta</button>
-            <button class="btn-mini ghost" id="openModelsBtn">Carpeta del motor</button>
-          </div>
+        <div class="row">
+          <span class="row-text"><b>Motor de IA</b><small>Python, modelos y registro</small></span>
+          <button class="btn-mini ghost" id="openModelsBtn">Abrir carpeta</button>
         </div>
         <div class="row col">
           <span class="row-text"><b>Actualizaciones</b><small id="updHint">Desde GitHub</small></span>
@@ -173,7 +183,7 @@
       </div>
     </div>
     <div class="tag">
-      <span>VibeCoded by <b>Chus</b> – with Claude Opus 5.5 · Version <span id="verTag">0.1.0</span></span>
+      <span>VibeCoded by <b>Chus</b> – with Claude Opus 5.5 · Version <span id="verTag">0.1.1</span></span>
       <button id="checkUpd" class="link-btn small">Buscar actualizaciones</button>
     </div>
   </footer>

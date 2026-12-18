@@ -1,5 +1,5 @@
 {
-  "version": "0.1.0",
-  "notes": "Primera versión",
+  "version": "0.1.1",
+  "notes": "Ahora puedes elegir dónde se guardan los audios: carpeta del proyecto, junto al original u otra carpeta (se recuerda por proyecto).",
   "ref": "main"
 }

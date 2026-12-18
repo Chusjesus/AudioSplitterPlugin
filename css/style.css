@@ -254,3 +254,16 @@ main::-webkit-scrollbar-thumb, .setup::-webkit-scrollbar-thumb { background: var
   font: 11px "Adobe Clean", "Segoe UI", sans-serif; outline: none; user-select: text;
 }
 .row-actions.token input:focus { border-color: var(--violet); }
+
+/* Dónde guardar */
+.save-block { margin-top: 6px; padding-top: 9px; border-top: 1px solid var(--line); }
+.save-block > .row-text { margin-bottom: 6px; }
+.seg.three button { padding: 6px 4px; font-size: 10.5px; white-space: nowrap; }
+.path-line { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.path {
+  flex: 1 1 auto; min-width: 0; padding: 5px 8px; border-radius: 7px; background: #17171a;
+  font: 10.5px Consolas, "Cascadia Mono", monospace; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left;
+}
+.path.missing { color: var(--warn); direction: ltr; font-family: inherit; }
+.path.note { direction: ltr; font-family: inherit; }

@@ -1,7 +1,7 @@
 // Audio Splitter — lado de Premiere (ExtendScript, ES3)
 // Layon Studio · VibeCoded by Chus with Claude Opus 5.5
 
-var AS_VERSION = "0.1.0";
+var AS_VERSION = "0.1.1";
 
 // ---------- JSON mínimo (ExtendScript no siempre trae JSON) ----------
 function AS_q(s) {
@@ -49,6 +49,16 @@ function AS_info() {
         projectName: proj ? String(proj.name || "") : "",
         sequence: seq ? String(seq.name) : ""
     });
+}
+
+// Abre el selector de carpetas de Windows
+function AS_pickFolder(start) {
+    var f = null;
+    try {
+        var base = start ? new Folder(start) : null;
+        f = (base && base.exists) ? base.selectDlg("Elige dónde guardar los audios separados") : Folder.selectDialog("Elige dónde guardar los audios separados");
+    } catch (e) {}
+    return AS_str({ ok: !!f, path: f ? String(f.fsName) : "" });
 }
 
 // Busca en qué pista de audio está un clip (por nodeId)
@@ -101,7 +111,7 @@ function AS_selection() {
     }
     var items = [];
     for (var k = 0; k < order.length; k++) items.push(byKey[order[k]]);
-    return AS_str({ ok: true, sequence: String(seq.name), items: items });
+    return AS_str({ ok: true, sequence: String(seq.name), projectPath: String(app.project.path || ""), items: items });
 }
 
 // ---------- Importar y colocar ----------

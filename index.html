@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Audio Splitter</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ============ Encabezado ============ -->
+  <header class="top">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+        <defs>
+          <linearGradient id="lgA" gradientUnits="userSpaceOnUse" x1="6" y1="6" x2="18" y2="26"><stop offset="0" stop-color="#FF7AB6"/><stop offset="1" stop-color="#A78BFA"/></linearGradient>
+          <linearGradient id="lgB" gradientUnits="userSpaceOnUse" x1="14" y1="6" x2="26" y2="26"><stop offset="0" stop-color="#5EEAD4"/><stop offset="1" stop-color="#60A5FA"/></linearGradient>
+        </defs>
+        <rect x="1" y="1" width="30" height="30" rx="8" fill="#26262c"/>
+        <g stroke-linecap="round" stroke-width="2.4">
+          <line x1="8"  y1="12" x2="8"  y2="20" stroke="url(#lgA)"/>
+          <line x1="12" y1="8"  x2="12" y2="24" stroke="url(#lgA)"/>
+          <line x1="16" y1="11" x2="16" y2="15" stroke="url(#lgA)"/>
+          <line x1="16" y1="17" x2="16" y2="21" stroke="url(#lgB)"/>
+          <line x1="20" y1="9"  x2="20" y2="23" stroke="url(#lgB)"/>
+          <line x1="24" y1="13" x2="24" y2="19" stroke="url(#lgB)"/>
+        </g>
+      </svg>
+      <div>
+        <h1>Audio Splitter</h1>
+        <p class="sub">Separa y limpia audio con IA, en tu PC</p>
+      </div>
+    </div>
+    <button id="engineChip" class="chip-status" title="Estado del motor">
+      <span class="dot"></span><span id="engineText">Revisando…</span>
+    </button>
+  </header>
+
+  <div id="updateBar" class="update-bar" hidden>
+    <span>✨ Hay una versión nueva: <b id="updVer"></b></span>
+    <button id="updBtn" class="btn-mini">Actualizar</button>
+  </div>
+
+  <!-- ============ Instalación del motor ============ -->
+  <section id="setup" class="setup" hidden>
+    <div class="card hero">
+      <h2 id="setupTitle">Falta un paso: instalar el motor</h2>
+      <p id="setupText">Audio Splitter usa modelos de IA que corren en tu computadora, sin subir nada a internet. Se instalan una sola vez (unos 4–5&nbsp;GB, entre 5 y 15 minutos según tu internet).</p>
+      <ul class="steps" id="setupSteps"></ul>
+      <div class="log" id="setupLog"></div>
+      <button id="installBtn" class="btn-primary">Instalar motor</button>
+    </div>
+  </section>
+
+  <!-- ============ Panel principal ============ -->
+  <main id="main" hidden>
+
+    <!-- Clips -->
+    <section class="card">
+      <div class="card-head">
+        <span class="num">1</span>
+        <h3>Clips</h3>
+        <button id="refreshBtn" class="icon-btn" title="Volver a leer la selección">
+          <svg viewBox="0 0 16 16"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+      <div id="clipSummary" class="clip-summary empty">Selecciona uno o más clips en la timeline</div>
+      <ul id="clipList" class="clip-list"></ul>
+    </section>
+
+    <!-- Modo -->
+    <section class="card">
+      <div class="card-head"><span class="num">2</span><h3>¿Cómo lo separo?</h3></div>
+      <div class="modes" id="modes"></div>
+    </section>
+
+    <!-- Stems -->
+    <section class="card">
+      <div class="card-head">
+        <span class="num">3</span><h3>¿Qué traigo a Premiere?</h3>
+      </div>
+      <div class="stems" id="stems"></div>
+      <div class="quick" id="quick"></div>
+    </section>
+
+    <!-- Limpieza -->
+    <section class="card" id="cleanCard">
+      <div class="card-head"><span class="num">4</span><h3>Limpieza de la voz</h3></div>
+      <div id="cleanBody">
+        <label class="row">
+          <span class="row-text"><b>Quitar ruido</b><small>Zumbidos, aire, ventiladores, calle</small></span>
+          <span class="switch"><input type="checkbox" id="optDenoise"><i></i></span>
+        </label>
+        <div class="row sub-row" id="denoiseLevelRow">
+          <span class="row-text"><small>Intensidad</small></span>
+          <div class="seg" id="segDenoise">
+            <button data-v="normal">Normal</button><button data-v="strong">Fuerte</button>
+          </div>
+        </div>
+        <label class="row">
+          <span class="row-text"><b>Quitar eco y reverb</b><small>Voz seca, como en cabina</small></span>
+          <span class="switch"><input type="checkbox" id="optDereverb"><i></i></span>
+        </label>
+        <p class="hint">Si la voz está muy dañada, compara también con <b>Mejorar voz</b> de Adobe.</p>
+      </div>
+      <p class="hint included" id="cleanIncluded" hidden>Este modo ya incluye quitar ruido y eco. Lo que se quita sale como su propio stem.</p>
+    </section>
+
+    <!-- Destino -->
+    <section class="card">
+      <div class="card-head"><span class="num">5</span><h3>¿A dónde va?</h3></div>
+      <div class="seg wide" id="segDest">
+        <button data-v="timeline">En la timeline</button><button data-v="project">Solo al proyecto</button>
+      </div>
+      <label class="row" id="muteRow">
+        <span class="row-text"><b>Silenciar el audio original</b><small>Lo desactiva, no lo borra</small></span>
+        <span class="switch"><input type="checkbox" id="optMute"><i></i></span>
+      </label>
+      <details class="adv">
+        <summary>Opciones avanzadas</summary>
+        <div class="row">
+          <span class="row-text"><b>Calidad</b><small>Máxima tarda más o menos el doble</small></span>
+          <div class="seg" id="segQuality"><button data-v="normal">Normal</button><button data-v="max">Máxima</button></div>
+        </div>
+        <div class="row">
+          <span class="row-text"><b>Formato</b><small>FLAC pesa la mitad, misma calidad</small></span>
+          <div class="seg" id="segFormat"><button data-v="wav">WAV</button><button data-v="flac">FLAC</button></div>
+        </div>
+        <div class="row col">
+          <span class="row-text"><b>Dónde se guardan</b><small id="outHint">Junto a tu proyecto, en la carpeta “Audio Splitter”</small></span>
+          <div class="row-actions">
+            <button class="btn-mini ghost" id="openOutBtn">Abrir carpeta</button>
+            <button class="btn-mini ghost" id="openModelsBtn">Carpeta del motor</button>
+          </div>
+        </div>
+        <div class="row col">
+          <span class="row-text"><b>Actualizaciones</b><small id="updHint">Desde GitHub</small></span>
+          <div class="row-actions token">
+            <input id="tokenInput" type="password" placeholder="Token de GitHub (solo si el repo es privado)" spellcheck="false">
+            <button class="btn-mini ghost" id="tokenSave">Guardar</button>
+          </div>
+        </div>
+      </details>
+    </section>
+    <div class="spacer"></div>
+  </main>
+
+  <!-- ============ Barra de acción ============ -->
+  <footer class="dock" id="dock" hidden>
+    <div id="runIdle">
+      <button id="runBtn" class="btn-primary" disabled>
+        <svg viewBox="0 0 16 16"><path d="M3 8h2M7 4v8M11 6v4M14 8h-1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>
+        <span id="runLabel">Separar</span>
+      </button>
+    </div>
+    <div id="runBusy" hidden>
+      <div class="prog-head">
+        <span id="progStep">Preparando…</span>
+        <span id="progPct">0%</span>
+      </div>
+      <div class="bar"><i id="progBar"></i></div>
+      <div class="prog-foot">
+        <span id="progClip"></span>
+        <button id="cancelBtn" class="link-btn">Cancelar</button>
+      </div>
+    </div>
+    <div id="runDone" hidden>
+      <div class="done-head"><span class="ok-dot">✓</span><span id="doneText">Listo</span></div>
+      <ul id="doneProblems" class="problems"></ul>
+      <div class="row-actions">
+        <button id="doneOpen" class="btn-mini ghost">Abrir carpeta</button>
+        <button id="doneOk" class="btn-mini">Separar otro</button>
+      </div>
+    </div>
+    <div class="tag">
+      <span>VibeCoded by <b>Chus</b> – with Claude Opus 5.5 · Version <span id="verTag">0.1.0</span></span>
+      <button id="checkUpd" class="link-btn small">Buscar actualizaciones</button>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast" hidden></div>
+</div>
+
+<script src="js/cep.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/updater.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

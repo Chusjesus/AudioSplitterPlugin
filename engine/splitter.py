@@ -225,6 +225,35 @@ def safe_name(s):
     return re.sub(r"\s+", " ", s)[:80] or "clip"
 
 
+TYPE_NAMES = {
+    "voz": "Voice",
+    "musica": "Music",
+    "musica_fx": "MusicFX",
+    "ruido": "Noise",
+    "eco": "Reverb",
+    "bateria": "Drums",
+    "bajo": "Bass",
+    "guitarra": "Guitar",
+    "piano": "Piano",
+    "otros": "Other",
+}
+
+
+def next_numbered(outdir, prefix, type_name, ext):
+    """GenAI_VO_..._Voice_001.wav -> siguiente número libre para ese tipo en la carpeta."""
+    base = "%s_%s_" % (prefix, type_name)
+    rx = re.compile(r"^" + re.escape(base) + r"(\d{3,})\.[A-Za-z0-9]+$", re.I)
+    top = 0
+    try:
+        for f in os.listdir(outdir):
+            m = rx.match(f)
+            if m:
+                top = max(top, int(m.group(1)))
+    except OSError:
+        pass
+    return os.path.join(outdir, "%s%03d%s" % (base, top + 1, ext))
+
+
 def unique_path(path):
     if not os.path.exists(path):
         return path
@@ -277,7 +306,11 @@ def run_job(job):
                 if keep and k_keep not in keep:
                     continue
                 label = LABELS[key]
-                dst = unique_path(os.path.join(outdir, "%s [%s]%s" % (base, label, ext)))
+                prefix = (job.get("naming") or {}).get("prefix")
+                if prefix:
+                    dst = next_numbered(outdir, safe_name(prefix).replace(" ", "_"), TYPE_NAMES[key], ext)
+                else:
+                    dst = unique_path(os.path.join(outdir, "%s [%s]%s" % (base, label, ext)))
                 shutil.move(stems[key], dst)
                 written.append({"key": k_keep, "label": label, "path": dst})
             if not written:

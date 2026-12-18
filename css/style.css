@@ -268,3 +268,7 @@ main::-webkit-scrollbar-thumb, .setup::-webkit-scrollbar-thumb { background: var
 .path.missing { color: var(--warn); direction: ltr; font-family: inherit; }
 .path.note { direction: ltr; font-family: inherit; }
 .ts-badge { margin-top: 6px; padding: 5px 8px; border-radius: 7px; font-size: 10.5px; color: var(--teal); background: rgba(94, 234, 212, .1); border: 1px solid rgba(94, 234, 212, .25); }
+.ts-badge b { font-weight: 700; color: var(--text); }
+.ts-badge small { display: block; color: var(--muted); font-size: 10px; margin-top: 1px; }
+.name-line { margin-top: 6px; font-size: 10.5px; color: var(--faint); word-break: break-all; }
+.name-line span { color: var(--muted); font-family: Consolas, "Cascadia Mono", monospace; }

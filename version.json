@@ -1,5 +1,5 @@
 {
-  "version": "0.1.3",
-  "notes": "Actualizaciones más confiables: si una descarga falla prueba otras rutas y te dice el motivo.",
+  "version": "0.1.4",
+  "notes": "Nombres GenAI_VO_..._Voice_001 y, en jobs de TubeScience, importación al bin 04_Audio > 04_Voiceover.",
   "ref": "main"
 }

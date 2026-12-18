@@ -1,7 +1,7 @@
 // Audio Splitter — lado de Premiere (ExtendScript, ES3)
 // Layon Studio · VibeCoded by Chus with Claude Opus 5.5
 
-var AS_VERSION = "0.1.3";
+var AS_VERSION = "0.1.4";
 
 // ---------- JSON mínimo (ExtendScript no siempre trae JSON) ----------
 function AS_q(s) {
@@ -125,6 +125,14 @@ function AS_findBin(parent, name) {
 function AS_getBin(parent, name) {
     return AS_findBin(parent, name) || parent.createBin(name);
 }
+// Busca un bin cuyo nombre cumpla el patrón; si no hay, lo crea con el nombre dado
+function AS_getBinLike(parent, re, name) {
+    for (var i = 0; i < parent.children.numItems; i++) {
+        var c = parent.children[i];
+        if (c.type === ProjectItemType.BIN && re.test(String(c.name))) return c;
+    }
+    return parent.createBin(name);
+}
 function AS_findByPath(bin, path) {
     var want = AS_norm(path);
     for (var i = 0; i < bin.children.numItems; i++) {
@@ -189,12 +197,18 @@ function AS_place(json) {
     var job = AS_parse(json);
     if (!job) return AS_err("bad_json");
     var proj = app.project;
-    var root = AS_getBin(proj.rootItem, "Audio Splitter");
+    var root = null, tsBin = null;
+    if (job.tsBins) {
+        var audioBin = AS_getBinLike(proj.rootItem, /^04[\s_-]*audio$/i, "04_Audio");
+        tsBin = AS_getBinLike(audioBin, /^04[\s_-]*voice[\s_-]*over$/i, "04_Voiceover");
+    } else {
+        root = AS_getBin(proj.rootItem, "Audio Splitter");
+    }
     var seq = proj.activeSequence;
     var placed = 0, imported = 0, problems = [];
     for (var i = 0; i < job.items.length; i++) {
         var it = job.items[i];
-        var bin = AS_getBin(root, it.binName || it.name);
+        var bin = tsBin || AS_getBin(root, it.binName || it.name);
         var paths = [];
         for (var f = 0; f < it.files.length; f++) paths.push(it.files[f].path);
         proj.importFiles(paths, true, bin, false);

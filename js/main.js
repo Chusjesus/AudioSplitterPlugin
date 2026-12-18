@@ -185,20 +185,33 @@
     } catch (e) {}
     return "";
   }
-  var tsCache = { key: null, dir: "" };
-  function tsAudioDir() {
-    if (!projectPath) return "";
-    if (tsCache.key === projectPath) return tsCache.dir;
-    var dir = path.dirname(projectPath), found = "";
+  var tsCache = { key: null, dir: "", code: null };
+  function tsScan() {
+    if (tsCache.key === projectPath) return tsCache;
+    tsCache = { key: projectPath, dir: "", code: null };
+    if (!projectPath) return tsCache;
+    var dir = path.dirname(projectPath), found = "", names = [path.basename(projectPath)];
     for (var up = 0; up < 5 && dir; up++) {
+      names.push(path.basename(dir));
       var audio = findChild(dir, /^04[\s_-]*audio$/i);
       if (audio) { found = findChild(audio, /^01[\s_-]*production[\s_-]*audio$/i); if (found) break; }
       var parent = path.dirname(dir);
       if (parent === dir) break;
       dir = parent;
     }
-    tsCache = { key: projectPath, dir: found };
-    return found;
+    tsCache.dir = found;
+    // Número de job y marca: "J1958_FRMDG_Upgrade_..." -> J1958 / FRMDG
+    for (var i = 0; i < names.length && found; i++) {
+      var m = names[i].match(/(?:^|[^A-Za-z0-9])(J\d{3,6})[\s_-]+([A-Za-z0-9]{2,12})/i) || names[i].match(/^(J\d{3,6})[\s_-]+([A-Za-z0-9]{2,12})/i);
+      if (m) { tsCache.code = { job: m[1].toUpperCase(), brand: m[2].toUpperCase() }; break; }
+    }
+    return tsCache;
+  }
+  function tsAudioDir() { return tsScan().dir; }
+  function namingPrefix() {
+    var ts = tsScan();
+    if (!ts.dir) return "GenAI_VO_AudioSplitter";
+    return "GenAI_VO_AdobePodcast" + (ts.code ? "_" + ts.code.job + "_" + ts.code.brand : "");
   }
   function customDir() { return S.customDirs[projKey()] || ""; }
   function renderSave() {
@@ -211,7 +224,13 @@
     el.textContent = txt;
     el.title = txt;
     el.className = "path" + (missing ? " missing" : S.save === "source" ? " note" : "");
-    $("tsBadge").hidden = !isTS;
+    var ts = tsScan();
+    $("tsBadge").hidden = !ts.dir;
+    if (ts.dir) {
+      $("tsBadge").innerHTML = "✓ Job de TubeScience" + (ts.code ? " <b>" + esc(ts.code.job) + " · " + esc(ts.code.brand) + "</b>" : " (no encontré el número de job en el nombre)") +
+        "<small>Premiere: bin 04_Audio › 04_Voiceover" + (isTS ? " · Disco: 04_Audio › 01_Production_Audio" : "") + "</small>";
+    }
+    $("namePreview").textContent = namingPrefix() + "_Voice_001." + S.format;
     $("pickDir").hidden = S.save !== "custom";
     $("pickDir").textContent = customDir() ? "Cambiar" : "Elegir";
   }
@@ -304,6 +323,7 @@
     var cleanOn = $("optDenoise").checked;
     var job = {
       mode: S.mode, keep: keep,
+      naming: { prefix: namingPrefix() },
       denoise: cleanOn ? S.denoiseLevel : "off",
       dereverb: S.dereverb,
       quality: S.quality, format: S.format,
@@ -349,7 +369,7 @@
     var placed = { imported: 0, placed: 0, problems: [] };
     if (items.length) {
       setProgress("Importando a Premiere…", 1);
-      var payload = JSON.stringify({ toTimeline: S.dest === "timeline", muteOriginal: S.dest === "timeline" && S.mute, items: items });
+      var payload = JSON.stringify({ toTimeline: S.dest === "timeline", muteOriginal: S.dest === "timeline" && S.mute, tsBins: !!tsAudioDir(), items: items });
       placed = await AS.hostJSON("AS_place(" + AS.jsStr(payload) + ")");
       if (!placed || !placed.ok) { problems.push("Premiere: " + (placed && placed.msg)); placed = { imported: 0, placed: 0, problems: [] }; }
     }
@@ -482,7 +502,7 @@
     segBind("segDenoise", "denoiseLevel");
     segBind("segDest", "dest", renderDest);
     segBind("segQuality", "quality");
-    segBind("segFormat", "format");
+    segBind("segFormat", "format", renderSave);
     $("optMute").addEventListener("change", function () { S.mute = this.checked; save(); });
     $("refreshBtn").addEventListener("click", function () {
       var b = this; b.classList.remove("spin"); void b.offsetWidth; b.classList.add("spin");

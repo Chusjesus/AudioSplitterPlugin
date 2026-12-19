@@ -15,6 +15,14 @@ La primera vez el panel pregunta dónde guardar los audios, cómo nombrarlos
 y qué hacer al terminar. El engrane vuelve a abrir estas preguntas.
 En Opciones avanzadas: usar solo el procesador y Modo TubeScience.
 
+## Velocidad y tono (pestaña)
+Acelerar un clip sube el tono de la voz. Para compensar, el Pitch Shifter se pone en ratio = 1 / velocidad
+(Premiere guarda "Transpose Ratio" normalizado como (ratio − 0.5) / 1.5).
+- Corregir tono: lee la velocidad de cada clip (getSpeed) y agrega o ajusta el Pitch Shifter.
+- Acelerar %: cambia la velocidad (QE setSpeed, no documentado; se verifica después) y corrige.
+- Por duración: calcula la velocidad para que el clip dure lo indicado y corrige.
+Rango del Pitch Shifter: 50–200 %. Sin ripple.
+
 ## Tarjeta de video
 - NVIDIA: usa CUDA. Elige cu128, cu126 o cu118 según el modelo y el driver (GTX 9xx/10xx usan cu126).
 - AMD, Intel o NVIDIA muy antigua: usa el procesador (más lento).

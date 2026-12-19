@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<ExtensionManifest xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" ExtensionBundleId="com.layonstudio.audiosplitter" ExtensionBundleName="Audio Splitter" ExtensionBundleVersion="0.2.0" Version="7.0">
+<ExtensionManifest xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" ExtensionBundleId="com.layonstudio.audiosplitter" ExtensionBundleName="Audio Splitter" ExtensionBundleVersion="0.3.0" Version="7.0">
   <ExtensionList>
-    <Extension Id="com.layonstudio.audiosplitter.panel" Version="0.2.0"/>
+    <Extension Id="com.layonstudio.audiosplitter.panel" Version="0.3.0"/>
   </ExtensionList>
   <ExecutionEnvironment>
     <HostList>

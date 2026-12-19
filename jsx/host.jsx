@@ -1,7 +1,7 @@
 // Audio Splitter — lado de Premiere (ExtendScript, ES3)
 // Layon Studio · VibeCoded by Chus with Claude Opus 5.5
 
-var AS_VERSION = "0.2.0";
+var AS_VERSION = "0.3.0";
 
 // ---------- JSON mínimo (ExtendScript no siempre trae JSON) ----------
 function AS_q(s) {
@@ -236,4 +236,212 @@ function AS_place(json) {
         }
     }
     return AS_str({ ok: true, imported: imported, placed: placed, problems: problems });
+}
+
+// =====================================================================
+//  Velocidad y tono (v0.3)
+//  Pitch Shifter guarda "Transpose Ratio" normalizado: (ratio - 0.5) / 1.5
+//  Para compensar una velocidad s, ratio = 1 / s.
+// =====================================================================
+var AS_PITCH_MATCH = "164b4e8a-7105-406b-b23b-1ef2cc4d8957";
+var AS_PITCH_NAMES = ["Pitch Shifter", "Cambio de tono", "Cambiador de tono", "Desplazador de tono", "Cambio de afinación"];
+
+function AS_isPitch(comp) {
+    var mn = String(comp.matchName || ""), dn = String(comp.displayName || "");
+    if (mn === AS_PITCH_MATCH) return true;
+    for (var i = 0; i < AS_PITCH_NAMES.length; i++) if (dn === AS_PITCH_NAMES[i]) return true;
+    return /pitch\s*shift/i.test(dn);
+}
+function AS_findPitch(item) {
+    try {
+        for (var c = 0; c < item.components.numItems; c++) {
+            if (AS_isPitch(item.components[c])) return item.components[c];
+        }
+    } catch (e) {}
+    return null;
+}
+function AS_ratioProp(comp) {
+    var props = comp.properties;
+    for (var p = 0; p < props.numItems; p++) {
+        if (/transpo|ratio|transp/i.test(String(props[p].displayName))) return props[p];
+    }
+    return props.numItems > 1 ? props[1] : null;
+}
+function AS_findAudioByNode(seq, nodeId) {
+    for (var t = 0; t < seq.audioTracks.numTracks; t++) {
+        var clips = seq.audioTracks[t].clips;
+        for (var c = 0; c < clips.numItems; c++) {
+            if (clips[c].nodeId === nodeId) return { item: clips[c], track: t, index: c };
+        }
+    }
+    return null;
+}
+function AS_clipInfo(seq, item, track) {
+    var speed = 1;
+    try { speed = item.getSpeed(); } catch (e) {}
+    var ratio = null, comp = AS_findPitch(item);
+    if (comp) {
+        var rp = AS_ratioProp(comp);
+        try { if (rp) ratio = rp.getValue() * 1.5 + 0.5; } catch (e2) {}
+    }
+    var rev = false;
+    try { rev = item.isSpeedReversed() ? true : false; } catch (e3) {}
+    return {
+        nodeId: String(item.nodeId), name: String(item.name), track: track,
+        start: item.start.seconds, end: item.end.seconds,
+        inPoint: item.inPoint.seconds, outPoint: item.outPoint.seconds,
+        speed: speed, reversed: rev, hasPitch: !!comp, ratio: ratio
+    };
+}
+
+// Clips de audio seleccionados (si eliges un video, toma su audio vinculado)
+function AS_speedSelection() {
+    var seq = app.project.activeSequence;
+    if (!seq) return AS_err("no_sequence", "Abre una secuencia");
+    var sel;
+    try { sel = seq.getSelection(); } catch (e) { return AS_err("no_selection", String(e)); }
+    var seen = {}, out = [];
+    function add(item) {
+        if (!item || seen[item.nodeId]) return;
+        var f = AS_findAudioByNode(seq, item.nodeId);
+        if (!f) return;
+        seen[item.nodeId] = true;
+        out.push(AS_clipInfo(seq, f.item, f.track));
+    }
+    for (var i = 0; i < sel.length; i++) {
+        var t = sel[i];
+        if (!t) continue;
+        if (String(t.mediaType) === "Audio") add(t);
+        else {
+            try {
+                var linked = t.getLinkedItems();
+                for (var l = 0; l < linked.numItems; l++) if (String(linked[l].mediaType) === "Audio") add(linked[l]);
+            } catch (e2) {}
+        }
+    }
+    var fps = 30;
+    try { fps = 1 / seq.getSettings().videoFrameRate.seconds; } catch (e3) {}
+    return AS_str({ ok: true, fps: fps, items: out });
+}
+
+// ---- QE: encontrar el mismo clip en el DOM no documentado ----
+function AS_qeSecs(v) {
+    if (v === null || v === undefined) return NaN;
+    if (typeof v === "number") return v;
+    if (v.secs !== undefined) return parseFloat(v.secs);
+    if (v.seconds !== undefined) return parseFloat(v.seconds);
+    return parseFloat(v);
+}
+function AS_qeItem(track, item) {
+    app.enableQE();
+    var qs = qe.project.getActiveSequence();
+    var qt = qs.getAudioTrackAt(track);
+    var want = item.start.seconds, best = null, bestD = 1e9;
+    for (var i = 0; i < qt.numItems; i++) {
+        var q = qt.getItemAt(i);
+        if (!q || String(q.type) === "Empty") continue;
+        var d = Math.abs(AS_qeSecs(q.start) - want);
+        if (String(q.name) === String(item.name)) d -= 0.0001;
+        if (d < bestD) { bestD = d; best = q; }
+    }
+    return bestD < 0.05 ? best : null;
+}
+function AS_qePitchEffect() {
+    app.enableQE();
+    for (var i = 0; i < AS_PITCH_NAMES.length; i++) {
+        try { var fx = qe.project.getAudioEffectByName(AS_PITCH_NAMES[i]); if (fx) return fx; } catch (e) {}
+    }
+    try {
+        var list = qe.project.getAudioEffectList();
+        for (var j = 0; j < list.length; j++) {
+            if (/pitch\s*shift|cambi\w* de tono|desplaz\w* de tono/i.test(String(list[j]))) return qe.project.getAudioEffectByName(list[j]);
+        }
+    } catch (e2) {}
+    return null;
+}
+
+// Pone (o actualiza) el Pitch Shifter con el ratio dado
+function AS_setPitch(seq, nodeId, ratio, highPrecision) {
+    var f = AS_findAudioByNode(seq, nodeId);
+    if (!f) return "no encontré el clip";
+    var comp = AS_findPitch(f.item);
+    if (!comp) {
+        var q = AS_qeItem(f.track, f.item);
+        if (!q) return "no pude ubicar el clip para agregar el efecto";
+        var fx = AS_qePitchEffect();
+        if (!fx) return "no encontré el efecto Pitch Shifter";
+        q.addAudioEffect(fx);
+        f = AS_findAudioByNode(seq, nodeId);
+        comp = f ? AS_findPitch(f.item) : null;
+        if (!comp) return "Premiere no agregó el Pitch Shifter";
+    }
+    var rp = AS_ratioProp(comp);
+    if (!rp) return "no encontré el control de tono";
+    var r = Math.max(0.5, Math.min(2, ratio));
+    rp.setValue((r - 0.5) / 1.5, true);
+    if (highPrecision) {
+        try {
+            for (var p = 0; p < comp.properties.numItems; p++) {
+                if (/precision|precisi/i.test(String(comp.properties[p].displayName))) { comp.properties[p].setValue(1, true); break; }
+            }
+        } catch (e) {}
+    }
+    var got = rp.getValue() * 1.5 + 0.5;
+    return Math.abs(got - r) < 0.001 ? "" : "el tono quedó en " + got.toFixed(4) + " en vez de " + r.toFixed(4);
+}
+
+function AS_tc(secs, fps) {
+    var f = Math.round(secs * fps), fr = Math.round(fps);
+    var ff = f % fr, s = Math.floor(f / fr), hh = Math.floor(s / 3600), mm = Math.floor(s / 60) % 60, ss = s % 60;
+    var p = function (n) { return (n < 10 ? "0" : "") + n; };
+    var sep = Math.abs(fps - 29.97) < 0.01 || Math.abs(fps - 59.94) < 0.01 ? ";" : ":";
+    return p(hh) + sep + p(mm) + sep + p(ss) + sep + p(ff);
+}
+
+// Cambia la velocidad (QE, no documentado) y la verifica
+function AS_setSpeed(seq, nodeId, speed, fps) {
+    var f = AS_findAudioByNode(seq, nodeId);
+    if (!f) return "no encontré el clip";
+    var cur = 1;
+    try { cur = f.item.getSpeed(); } catch (e) {}
+    if (Math.abs(cur - speed) < 0.00005) return "";
+    var srcLen = (f.item.end.seconds - f.item.start.seconds) * cur;
+    var newDur = srcLen / speed;
+    var q = AS_qeItem(f.track, f.item);
+    if (!q) return "no pude ubicar el clip para cambiar la velocidad";
+    var tries = [AS_tc(newDur, fps), ""];
+    for (var i = 0; i < tries.length; i++) {
+        try { q.setSpeed(speed, tries[i], false, false, false); } catch (e2) {}
+        var g = AS_findAudioByNode(seq, nodeId);
+        var now = 1;
+        try { now = g.item.getSpeed(); } catch (e3) {}
+        if (Math.abs(now - speed) < 0.0005) return "";
+        q = AS_qeItem(f.track, g ? g.item : f.item) || q;
+    }
+    return "Premiere no aceptó el cambio de velocidad (¿se encima con el clip siguiente?)";
+}
+
+// json: { items:[{nodeId, speed|null}], highPrecision, fps }
+//   speed null  -> solo corrige el tono con la velocidad actual
+function AS_speedPitch(json) {
+    var job = AS_parse(json);
+    if (!job) return AS_err("bad_json");
+    var seq = app.project.activeSequence;
+    if (!seq) return AS_err("no_sequence", "Abre una secuencia");
+    var results = [];
+    for (var i = 0; i < job.items.length; i++) {
+        var it = job.items[i], msg = "", sp = null;
+        try {
+            if (it.speed) msg = AS_setSpeed(seq, it.nodeId, it.speed, job.fps || 30);
+            var f = AS_findAudioByNode(seq, it.nodeId);
+            if (!msg && f) {
+                sp = f.item.getSpeed();
+                if (Math.abs(sp - 1) < 0.00005 && !AS_findPitch(f.item)) msg = "";
+                else msg = AS_setPitch(seq, it.nodeId, 1 / sp, job.highPrecision);
+            }
+        } catch (e) { msg = String(e); }
+        var after = AS_findAudioByNode(seq, it.nodeId);
+        results.push({ nodeId: it.nodeId, ok: !msg, msg: msg, info: after ? AS_clipInfo(seq, after.item, after.track) : null });
+    }
+    return AS_str({ ok: true, results: results });
 }

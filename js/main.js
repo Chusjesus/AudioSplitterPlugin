@@ -454,6 +454,8 @@
     }).join("");
     $("wizard").hidden = true;
     describeComputer();
+    $("tabs").hidden = false;
+    if (tab === "speed") applyTab();
   }
   async function describeComputer() {
     var el = $("gpuInfo");
@@ -471,6 +473,8 @@
 
   function showMain() {
     $("setup").hidden = true; $("wizard").hidden = true; $("main").hidden = false; $("dock").hidden = false;
+    if (tab === "speed") { applyTab(); }
+    $("tabs").hidden = false;
     renderAll();
     refreshProject();
     readSelection(false);
@@ -542,6 +546,7 @@
     };
     wStep = 1;
     $("wizard").hidden = false; $("setup").hidden = true; $("main").hidden = true; $("dock").hidden = true;
+    $("tabs").hidden = true; $("speedTab").hidden = true;
     $("wizHello").hidden = wFromGear;
     $("wCancel").hidden = !wFromGear;
     $("wPrefix").value = W.naming.prefix || "";
@@ -750,6 +755,28 @@
     });
   }
 
+  // ---------------------------------------------------------- pestañas --
+  var tab = AS.store.get("tab", "split");
+  function showSplit() {
+    var st = E.state();
+    if (!st.installed || st.outdated) showSetup(st); else showMain();
+  }
+  function applyTab() {
+    var wizardOpen = !$("wizard").hidden;
+    $("tabs").hidden = wizardOpen;
+    Array.prototype.forEach.call($("tabs").querySelectorAll("button"), function (b) { b.classList.toggle("on", b.getAttribute("data-tab") === tab); });
+    if (wizardOpen) { $("speedTab").hidden = true; return; }
+    if (tab === "speed") {
+      $("setup").hidden = true; $("main").hidden = true; $("dock").hidden = true;
+      $("speedTab").hidden = false;
+      if (AS.speed) AS.speed.activate();
+    } else {
+      $("speedTab").hidden = true;
+      if (AS.speed) AS.speed.deactivate();
+    }
+  }
+  AS.ui = { toast: toast, esc: esc, setSeg: setSeg, isBusy: function () { return busy; } };
+
   // ---------------------------------------------------------- inicio --
   async function init() {
     $("verTag").textContent = U.localVersion();
@@ -757,11 +784,19 @@
     await AS.reloadHost();
     bind();
     bindWizard();
+    $("tabs").addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      tab = b.getAttribute("data-tab"); AS.store.set("tab", tab);
+      if (tab === "split") showSplit();
+      applyTab();
+    });
+    Array.prototype.forEach.call(document.querySelectorAll(".verTag2"), function (el) { el.textContent = U.localVersion(); });
     var st = E.state();
     showEngine(st);
     if (!S.setupDone) showWizard(false);
     else if (!st.installed || st.outdated) showSetup(st);
     else showMain();
+    applyTab();
     var last = AS.store.get("lastUpdateCheck", 0);
     if (Date.now() - last > 6 * 3600 * 1000) setTimeout(function () { checkUpdates(false); }, 2500);
   }

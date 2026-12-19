@@ -455,7 +455,7 @@
     $("wizard").hidden = true;
     describeComputer();
     $("tabs").hidden = false;
-    if (tab === "speed") applyTab();
+    if (tab !== "split") applyTab();
   }
   async function describeComputer() {
     var el = $("gpuInfo");
@@ -473,7 +473,7 @@
 
   function showMain() {
     $("setup").hidden = true; $("wizard").hidden = true; $("main").hidden = false; $("dock").hidden = false;
-    if (tab === "speed") { applyTab(); }
+    if (tab !== "split") { applyTab(); }
     $("tabs").hidden = false;
     renderAll();
     refreshProject();
@@ -546,7 +546,7 @@
     };
     wStep = 1;
     $("wizard").hidden = false; $("setup").hidden = true; $("main").hidden = true; $("dock").hidden = true;
-    $("tabs").hidden = true; $("speedTab").hidden = true;
+    $("tabs").hidden = true; $("speedTab").hidden = true; $("mixTab").hidden = true;
     $("wizHello").hidden = wFromGear;
     $("wCancel").hidden = !wFromGear;
     $("wPrefix").value = W.naming.prefix || "";
@@ -765,15 +765,14 @@
     var wizardOpen = !$("wizard").hidden;
     $("tabs").hidden = wizardOpen;
     Array.prototype.forEach.call($("tabs").querySelectorAll("button"), function (b) { b.classList.toggle("on", b.getAttribute("data-tab") === tab); });
-    if (wizardOpen) { $("speedTab").hidden = true; return; }
-    if (tab === "speed") {
-      $("setup").hidden = true; $("main").hidden = true; $("dock").hidden = true;
-      $("speedTab").hidden = false;
-      if (AS.speed) AS.speed.activate();
-    } else {
-      $("speedTab").hidden = true;
-      if (AS.speed) AS.speed.deactivate();
-    }
+    if (wizardOpen) { $("speedTab").hidden = true; $("mixTab").hidden = true; return; }
+    var other = { speed: "speedTab", mix: "mixTab" };
+    Object.keys(other).forEach(function (k) {
+      $(other[k]).hidden = tab !== k;
+      var mod = k === "speed" ? AS.speed : AS.mix;
+      if (mod) { if (tab === k) mod.activate(); else mod.deactivate(); }
+    });
+    if (other[tab]) { $("setup").hidden = true; $("main").hidden = true; $("dock").hidden = true; }
   }
   AS.ui = { toast: toast, esc: esc, setSeg: setSeg, isBusy: function () { return busy; } };
 

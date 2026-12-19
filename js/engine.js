@@ -238,6 +238,60 @@
     });
   };
 
+  // ---- ffmpeg para medir niveles (no necesita el motor de IA) ----
+  var ffCache = null;
+  E.findFfmpeg = function () {
+    if (ffCache && fs.existsSync(ffCache)) return ffCache;
+    var c = [path.join(BASE, "env", "Scripts", "ffbin", "ffmpeg.exe"), path.join(BASE, "ffmpeg", "ffmpeg.exe")];
+    try {
+      var bdir = path.join(BASE, "env", "Lib", "site-packages", "imageio_ffmpeg", "binaries");
+      fs.readdirSync(bdir).forEach(function (f) { if (/^ffmpeg.*\.exe$/i.test(f)) c.push(path.join(bdir, f)); });
+    } catch (e) {}
+    for (var i = 0; i < c.length; i++) if (fs.existsSync(c[i])) return (ffCache = c[i]);
+    return null;
+  };
+  // Si no hay motor instalado, baja solo ffmpeg (~30 MB) desde PyPI
+  E.ensureFfmpeg = async function (log) {
+    var have = E.findFfmpeg();
+    if (have) return have;
+    var dir = path.join(BASE, "ffmpeg");
+    mkdirp(dir);
+    log && log("Descargando ffmpeg (una sola vez, ~30 MB)…");
+    var r = await E.run("curl.exe", ["-sL", "--fail", "https://pypi.org/pypi/imageio-ffmpeg/json"], { cwd: dir });
+    if (r.code !== 0) throw new Error("No pude consultar PyPI para descargar ffmpeg.");
+    var url = "";
+    try { (JSON.parse(r.out).urls || []).forEach(function (u) { if (/win_amd64\.whl$/.test(u.filename)) url = u.url; }); } catch (e) {}
+    if (!url) throw new Error("No encontré ffmpeg para Windows.");
+    var zip = path.join(dir, "ff.zip");
+    r = await E.run("curl.exe", ["-L", "--fail", "-sS", "-o", zip, url], { cwd: dir });
+    if (r.code !== 0) throw new Error("No se pudo descargar ffmpeg.");
+    r = await ps("Expand-Archive -Force -LiteralPath " + q(zip) + " -DestinationPath " + q(path.join(dir, "x")));
+    if (r.code !== 0) throw new Error("No se pudo descomprimir ffmpeg.");
+    var exe = null;
+    (function walk(d) {
+      try { fs.readdirSync(d).forEach(function (f) { var p = path.join(d, f); if (fs.statSync(p).isDirectory()) walk(p); else if (/^ffmpeg.*\.exe$/i.test(f)) exe = p; }); } catch (e) {}
+    })(path.join(dir, "x"));
+    if (!exe) throw new Error("El paquete de ffmpeg no trae el ejecutable.");
+    fs.copyFileSync(exe, path.join(dir, "ffmpeg.exe"));
+    try { fs.unlinkSync(zip); } catch (e) {}
+    return E.findFfmpeg();
+  };
+  // Mide el pico (dB) y el volumen percibido (LUFS) del tramo usado de un archivo
+  E.measure = async function (file, tin, tout) {
+    var ff = await E.ensureFfmpeg();
+    var args = ["-hide_banner", "-nostats", "-nostdin"];
+    if (tin > 0) args.push("-ss", tin.toFixed(4));
+    args.push("-i", file);
+    if (tout > tin) args.push("-t", (tout - tin).toFixed(4));
+    args.push("-vn", "-map", "0:a:0", "-af", "ebur128=peak=true:framelog=quiet,volumedetect", "-f", "null", "-");
+    var r = await E.run(ff, args, { cwd: AS.node.os.tmpdir() });
+    var t = r.err || "";
+    var pk = t.match(/max_volume:\s*(-?[\d.]+|-inf) dB/), lu = t.match(/I:\s*(-?[\d.]+|-inf) LUFS/), tp = t.match(/Peak:\s*(-?[\d.]+|-inf) dBFS/);
+    var num = function (m) { return m && m[1] !== "-inf" ? parseFloat(m[1]) : null; };
+    if (!pk) return { ok: false, err: (t.split(/\r?\n/).filter(Boolean).slice(-1)[0] || "sin audio") };
+    return { ok: true, peak: num(pk), lufs: num(lu), truePeak: num(tp) };
+  };
+
   E.cancel = function () {
     if (!E.child) return;
     try { cp.spawn("taskkill", ["/PID", String(E.child.pid), "/T", "/F"], { windowsHide: true }); } catch (e) {}

@@ -360,3 +360,26 @@ main::-webkit-scrollbar-thumb, .setup::-webkit-scrollbar-thumb { background: var
 .sp-result { padding: 9px 11px; border-radius: 9px; background: var(--surface); border: 1px solid var(--line); font-size: 11.5px; margin-bottom: 10px; }
 .sp-result .problems { margin-top: 4px; }
 .sp-tag { justify-content: center; }
+
+/* ---------- v0.4: Mezcla ---------- */
+.tabs button { padding: 7px 4px; font-size: 11px; }
+.wide-btn { width: 100%; margin-top: 8px; padding: 8px; }
+.mx-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+.mx-list li { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: center; padding: 6px 8px; border-radius: 8px; background: var(--surface-2); font-size: 11.5px; }
+.mx-list .role { grid-row: span 2; align-self: start; font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 99px; color: #141418; background: var(--c); min-width: 64px; }
+.mx-list .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mx-list .ch { font-size: 10.5px; color: var(--muted); }
+.mx-list .ch b { color: var(--text); font-weight: 650; }
+.mx-list .warn { color: var(--warn); }
+.mx-list .okc { color: var(--ok); }
+.mx-list .eqb { color: var(--teal); }
+.mx-list .more { display: block; text-align: center; color: var(--muted); background: transparent; }
+.clip-summary .cnt { display: inline-flex; align-items: center; gap: 4px; margin: 0 10px 2px 0; font-size: 11px; color: var(--muted); }
+.clip-summary .cnt i { width: 8px; height: 8px; border-radius: 50%; }
+.rules { display: grid; gap: 6px; margin-bottom: 4px; }
+.rule { display: grid; grid-template-columns: 10px 1fr 92px 64px; align-items: center; gap: 8px; font-size: 12px; }
+.rule .dot { width: 8px; height: 8px; border-radius: 50%; }
+.rule .lrn { font-size: 10.5px; color: var(--teal); text-align: right; }
+.rule .lrn small { color: var(--muted); }
+.unit-input.small input { padding: 5px 7px; font-size: 12px; }
+.unit-input.small span { min-width: 16px; font-size: 10.5px; }

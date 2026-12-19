@@ -23,6 +23,15 @@ Acelerar un clip sube el tono de la voz. Para compensar, el Pitch Shifter se pon
 - Por duración: calcula la velocidad para que el clip dure lo indicado y corrige.
 Rango del Pitch Shifter: 50–200 %. Sin ripple.
 
+## Mezcla (pestaña)
+Nivela cada clip al pico de su regla: Voz −4, Música −10 (+ EQ "Music"), Efectos −14, Transiciones −11, Ambiente −18 dB.
+- Tipo: etiqueta de Essential Sound leída del .prproj guardado (ESP.Tag en el AudioClipTrackItem; el panel guarda antes),
+  si no hay, por nombre, pista o duración. Transiciones = efectos con nombre de transición o cortos sobre un corte.
+- Mide el tramo usado con ffmpeg (pico y LUFS). Toma en cuenta la ganancia de G (<Gain> del AudioClip).
+- Ajusta Volume > Level (dB = 20·log10(v) + 15, máximo +6). Con keyframes, mueve todos por igual.
+- Aprender: guarda el pico final por tipo de cada secuencia (reemplaza la misma secuencia, no duplica) y mezcla
+  tus reglas con la mediana aprendida: objetivo = (regla·6 + mediana·n) / (6 + n).
+
 ## Tarjeta de video
 - NVIDIA: usa CUDA. Elige cu128, cu126 o cu118 según el modelo y el driver (GTX 9xx/10xx usan cu126).
 - AMD, Intel o NVIDIA muy antigua: usa el procesador (más lento).

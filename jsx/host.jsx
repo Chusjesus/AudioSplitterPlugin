@@ -1,7 +1,7 @@
 // Audio Splitter — lado de Premiere (ExtendScript, ES3)
 // Layon Studio · VibeCoded by Chus with Claude Opus 5.5
 
-var AS_VERSION = "0.3.0";
+var AS_VERSION = "0.4.0";
 
 // ---------- JSON mínimo (ExtendScript no siempre trae JSON) ----------
 function AS_q(s) {
@@ -444,4 +444,158 @@ function AS_speedPitch(json) {
         results.push({ nodeId: it.nodeId, ok: !msg, msg: msg, info: after ? AS_clipInfo(seq, after.item, after.track) : null });
     }
     return AS_str({ ok: true, results: results });
+}
+
+// =====================================================================
+//  Mezcla (v0.4): niveles por tipo de audio
+//  Volume > Level: valor interno v  <->  dB = 20*log10(v) + 15   (0.17783 = 0 dB)
+// =====================================================================
+function AS_lvlToDb(v) { return v > 0 ? 20 * Math.log(v) / Math.LN10 + 15 : -200; }
+function AS_dbToLvl(db) { return Math.pow(10, (db - 15) / 20); }
+function AS_volumeProp(item) {
+    try {
+        for (var c = 0; c < item.components.numItems; c++) {
+            var comp = item.components[c];
+            if (/Internal Volume/i.test(String(comp.matchName)) || /^(Volume|Volumen)$/i.test(String(comp.displayName))) {
+                for (var p = 0; p < comp.properties.numItems; p++) {
+                    if (/level|nivel/i.test(String(comp.properties[p].displayName))) return comp.properties[p];
+                }
+                return comp.properties.numItems > 1 ? comp.properties[1] : null;
+            }
+        }
+    } catch (e) {}
+    return null;
+}
+function AS_findComp(item, re) {
+    try { for (var c = 0; c < item.components.numItems; c++) if (re.test(String(item.components[c].displayName))) return item.components[c]; } catch (e) {}
+    return null;
+}
+// Nivel actual: estático, o el keyframe más alto si tiene keyframes
+function AS_levelInfo(prop) {
+    if (!prop) return { db: 0, keyed: false };
+    var keyed = false;
+    try { keyed = prop.isTimeVarying(); } catch (e) {}
+    if (!keyed) return { db: AS_lvlToDb(prop.getValue()), keyed: false };
+    var keys = prop.getKeys(), mx = -200;
+    for (var k = 0; k < keys.length; k++) mx = Math.max(mx, AS_lvlToDb(prop.getValueAtKey(keys[k])));
+    return { db: mx, keyed: true, keys: keys.length };
+}
+
+// scope: "selection" | "sequence". Guarda el proyecto para poder leer las etiquetas.
+function AS_mixInfo(scope) {
+    var proj = app.project, seq = proj.activeSequence;
+    if (!seq) return AS_err("no_sequence", "Abre una secuencia");
+    var saved = false;
+    try { proj.save(); saved = true; } catch (e0) {}
+    var items = [], seen = {};
+    function add(item, t) {
+        if (!item || seen[item.nodeId] || !item.projectItem) return;
+        var path = "";
+        try { path = item.projectItem.getMediaPath(); } catch (e) {}
+        if (!path) return;
+        seen[item.nodeId] = true;
+        var lv = AS_levelInfo(AS_volumeProp(item));
+        items.push({
+            nodeId: String(item.nodeId), name: String(item.name), path: String(path), track: t,
+            trackName: String(seq.audioTracks[t].name || ("A" + (t + 1))),
+            start: item.start.seconds, end: item.end.seconds, "in": item.inPoint.seconds, out: item.outPoint.seconds,
+            levelDb: lv.db, keyed: lv.keyed, hasEq: !!AS_findComp(item, /graphic equalizer|ecualizador gr/i)
+        });
+    }
+    if (scope === "sequence") {
+        for (var t = 0; t < seq.audioTracks.numTracks; t++) {
+            var tr = seq.audioTracks[t];
+            var muted = false;
+            try { muted = tr.isMuted(); } catch (e1) {}
+            if (muted) continue;
+            for (var c = 0; c < tr.clips.numItems; c++) if (!tr.clips[c].disabled) add(tr.clips[c], t);
+        }
+    } else {
+        var sel = seq.getSelection();
+        for (var i = 0; i < sel.length; i++) {
+            var s = sel[i];
+            if (!s) continue;
+            var f = AS_findAudioByNode(seq, s.nodeId);
+            if (f) add(f.item, f.track);
+            else {
+                try {
+                    var linked = s.getLinkedItems();
+                    for (var l = 0; l < linked.numItems; l++) { var g = AS_findAudioByNode(seq, linked[l].nodeId); if (g) add(g.item, g.track); }
+                } catch (e2) {}
+            }
+        }
+    }
+    // Cortes de video (para reconocer efectos de transición)
+    var cuts = [];
+    for (var v = 0; v < seq.videoTracks.numTracks; v++) {
+        var vc = seq.videoTracks[v].clips;
+        for (var j = 0; j < vc.numItems; j++) { cuts.push(Math.round(vc[j].start.seconds * 100) / 100); cuts.push(Math.round(vc[j].end.seconds * 100) / 100); }
+    }
+    return AS_str({ ok: true, saved: saved, projectPath: String(proj.path || ""), sequence: String(seq.name), sequenceId: String(seq.sequenceID || seq.name), cuts: cuts, items: items });
+}
+
+function AS_setLevelDb(prop, newDb, keyed) {
+    var cap = 6, got = Math.min(cap, newDb);
+    if (!keyed) { prop.setValue(AS_dbToLvl(got), true); return got; }
+    // Con keyframes: mueve todos por igual para conservar fades
+    var keys = prop.getKeys(), mx = -200, k;
+    for (k = 0; k < keys.length; k++) mx = Math.max(mx, AS_lvlToDb(prop.getValueAtKey(keys[k])));
+    var delta = got - mx;
+    for (k = 0; k < keys.length; k++) {
+        var cur = AS_lvlToDb(prop.getValueAtKey(keys[k]));
+        prop.setValueAtKey(keys[k], AS_dbToLvl(Math.min(cap, cur + delta)), true);
+    }
+    return got;
+}
+function AS_addEq(seq, f, eq) {
+    var comp = AS_findComp(f.item, /graphic equalizer|ecualizador gr/i);
+    if (!comp) {
+        var q = AS_qeItem(f.track, f.item);
+        if (!q) return "no pude ubicar el clip para el EQ";
+        var fx = null, names = ["Graphic Equalizer (10 Bands)", "Ecualizador gráfico (10 bandas)"];
+        for (var i = 0; i < names.length && !fx; i++) { try { fx = qe.project.getAudioEffectByName(names[i]); } catch (e) {} }
+        if (!fx) return "no encontré el ecualizador de 10 bandas";
+        q.addAudioEffect(fx);
+        f = AS_findAudioByNode(seq, f.item.nodeId);
+        comp = f ? AS_findComp(f.item, /graphic equalizer|ecualizador gr/i) : null;
+        if (!comp) return "Premiere no agregó el ecualizador";
+    }
+    for (var p = 0; p < comp.properties.numItems; p++) {
+        var nm = String(comp.properties[p].displayName);
+        if (eq.hasOwnProperty(nm)) { try { comp.properties[p].setValue(eq[nm], true); } catch (e2) {} }
+    }
+    return "";
+}
+
+// json: { items:[{nodeId, levelDb, eq:bool}], eq:{ "EQ Band 1":0.5, ... } }
+function AS_mixApply(json) {
+    var job = AS_parse(json);
+    if (!job) return AS_err("bad_json");
+    var seq = app.project.activeSequence;
+    if (!seq) return AS_err("no_sequence", "Abre una secuencia");
+    var res = [];
+    for (var i = 0; i < job.items.length; i++) {
+        var it = job.items[i], msg = "", got = null;
+        try {
+            var f = AS_findAudioByNode(seq, it.nodeId);
+            if (!f) msg = "no encontré el clip";
+            else {
+                var prop = AS_volumeProp(f.item);
+                if (!prop) msg = "el clip no tiene control de volumen";
+                else {
+                    var keyed = false;
+                    try { keyed = prop.isTimeVarying(); } catch (e) {}
+                    got = AS_setLevelDb(prop, it.levelDb, keyed);
+                    if (it.levelDb > 6.05) msg = "necesitaba +" + it.levelDb.toFixed(1) + " dB; Premiere solo deja +6 en Volumen. Súbele el resto con G (Audio Gain).";
+                }
+                if (it.eq && job.eq) {
+                    f = AS_findAudioByNode(seq, it.nodeId);
+                    var e2 = AS_addEq(seq, f, job.eq);
+                    if (e2) msg = msg ? msg + " · " + e2 : e2;
+                }
+            }
+        } catch (e3) { msg = String(e3); }
+        res.push({ nodeId: it.nodeId, ok: !msg, warn: msg, levelDb: got });
+    }
+    return AS_str({ ok: true, results: res });
 }

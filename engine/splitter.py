@@ -239,10 +239,33 @@ TYPE_NAMES = {
 }
 
 
-def next_numbered(outdir, prefix, type_name, ext):
-    """GenAI_VO_..._Voice_001.wav -> siguiente número libre para ese tipo en la carpeta."""
-    base = "%s_%s_" % (prefix, type_name)
-    rx = re.compile(r"^" + re.escape(base) + r"(\d{3,})\.[A-Za-z0-9]+$", re.I)
+TYPE_NAMES_ES = {
+    "voz": "Voz",
+    "musica": "Musica",
+    "musica_fx": "MusicaFX",
+    "ruido": "Ruido",
+    "eco": "Reverb",
+    "bateria": "Bateria",
+    "bajo": "Bajo",
+    "guitarra": "Guitarra",
+    "piano": "Piano",
+    "otros": "Otros",
+}
+
+
+def safe_file(s):
+    s = re.sub(r'[\\/:*?"<>|]+', "_", s)
+    s = re.sub(r"\s+", " ", s).strip().rstrip(". ")
+    return s[:150] or "audio"
+
+
+def numbered_path(outdir, name, ext):
+    """Si el nombre trae {n}, usa el siguiente número libre (001, 002…) en la carpeta."""
+    if "{n}" not in name:
+        return unique_path(os.path.join(outdir, name + ext))
+    pre, post = name.split("{n}", 1)
+    post = post.replace("{n}", "")
+    rx = re.compile(r"^" + re.escape(pre) + r"(\d{3,})" + re.escape(post) + r"\.[A-Za-z0-9]+$", re.I)
     top = 0
     try:
         for f in os.listdir(outdir):
@@ -251,7 +274,22 @@ def next_numbered(outdir, prefix, type_name, ext):
                 top = max(top, int(m.group(1)))
     except OSError:
         pass
-    return os.path.join(outdir, "%s%03d%s" % (base, top + 1, ext))
+    return unique_path(os.path.join(outdir, "%s%03d%s%s" % (pre, top + 1, post, ext)))
+
+
+def friendly_error(msg):
+    low = msg.lower()
+    if "out of memory" in low or "outofmemory" in low:
+        return ("La tarjeta de video se quedó sin memoria. Prueba con Calidad normal, o activa "
+                "'Usar solo el procesador' en Opciones avanzadas.")
+    if "no kernel image" in low or "cuda error" in low or "cudnn" in low:
+        return ("La tarjeta de video no pudo con este modelo (puede ser muy antigua o el driver está viejo). "
+                "Actualiza el driver de NVIDIA o activa 'Usar solo el procesador' en Opciones avanzadas.")
+    if "no space left" in low or "errno 28" in low:
+        return "Ya no hay espacio en el disco."
+    if "permission denied" in low or "errno 13" in low:
+        return "No tengo permiso para escribir en esa carpeta. Elige otra en el paso 5."
+    return msg
 
 
 def unique_path(path):
@@ -306,9 +344,13 @@ def run_job(job):
                 if keep and k_keep not in keep:
                     continue
                 label = LABELS[key]
-                prefix = (job.get("naming") or {}).get("prefix")
-                if prefix:
-                    dst = next_numbered(outdir, safe_name(prefix).replace(" ", "_"), TYPE_NAMES[key], ext)
+                tpl = clip.get("name_template")
+                if tpl:
+                    if "{tipo}" not in tpl:
+                        tpl += "_{tipo}"
+                    lang = (job.get("naming") or {}).get("lang", "en")
+                    tname = (TYPE_NAMES_ES if lang == "es" else TYPE_NAMES)[key]
+                    dst = numbered_path(outdir, safe_file(tpl.replace("{tipo}", tname)), ext)
                 else:
                     dst = unique_path(os.path.join(outdir, "%s [%s]%s" % (base, label, ext)))
                 shutil.move(stems[key], dst)
@@ -318,7 +360,7 @@ def run_job(job):
             emit("clip_done", i=i, files=written)
             ok += 1
         except Exception as e:  # noqa
-            emit("error", i=i, msg=str(e), trace=traceback.format_exc()[-1500:])
+            emit("error", i=i, msg=friendly_error(str(e)), trace=traceback.format_exc()[-1500:])
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     emit("done", ok=ok, total=len(clips))

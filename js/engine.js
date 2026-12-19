@@ -7,7 +7,7 @@
   var DEPS_VERSION = 1; // súbelo cuando cambien las librerías de Python
   var PY_VERSION = "3.12";
   var SEPARATOR_PKG = "audio-separator==0.49.1";
-  var TORCH_CUDA_INDEX = "https://download.pytorch.org/whl/cu128";
+  var TORCH_INDEX = "https://download.pytorch.org/whl/";
   var UV_ZIP = "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip";
   var DEFAULT_MODELS = ["vocals_mel_band_roformer.ckpt"];
 
@@ -85,6 +85,40 @@
     return null;
   }
 
+  // ---- Tarjeta de video ----
+  // Regresa { nvidia, name, driver, vramGB, all: [nombres de todas las tarjetas] }
+  E.detectGPU = async function () {
+    var info = { nvidia: false, name: "", driver: 0, vramGB: 0, all: [] };
+    var smi = await E.run("nvidia-smi", ["--query-gpu=name,driver_version,memory.total", "--format=csv,noheader,nounits"], { cwd: AS.node.os.tmpdir() });
+    if (smi.code === 0 && smi.out.trim()) {
+      var p = smi.out.trim().split(/\r?\n/)[0].split(",").map(function (x) { return x.trim(); });
+      info.nvidia = true; info.name = p[0]; info.driver = parseFloat(p[1]) || 0; info.vramGB = Math.round((parseFloat(p[2]) || 0) / 102.4) / 10;
+    }
+    var ps = await E.run("powershell.exe", ["-NoProfile", "-Command", "(Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name) -join '|'"], { cwd: AS.node.os.tmpdir() });
+    if (ps.code === 0) info.all = ps.out.trim().split("|").filter(Boolean);
+    if (!info.nvidia) info.name = info.all.filter(function (n) { return !/basic|virtual|remote|parsec|meta/i.test(n); })[0] || info.all[0] || "";
+    return info;
+  };
+  // Qué versión de PyTorch conviene según la tarjeta y el driver de NVIDIA
+  E.torchPlan = function (g) {
+    if (!g.nvidia) return { cuda: false, why: "Sin tarjeta NVIDIA: se usará el procesador." };
+    // Tarjetas muy viejas (Kepler: GTX 6xx/7xx) ya no las soporta PyTorch
+    if (/\bGTX?\s*[67]\d\d\b|\bGT\s*\d{3}\b|Quadro\s*K\d/i.test(g.name)) return { cuda: false, why: "Tu tarjeta (" + g.name + ") es muy antigua para la IA: se usará el procesador." };
+    // Maxwell/Pascal (GTX 9xx, 10xx) solo funcionan con la versión cu126
+    var oldArch = /GTX?\s*(9\d\d|10\d\d)|Quadro\s*[MP]\d|TITAN\s*X\b|MX\s*\d{3}/i.test(g.name);
+    if (!oldArch && (/RTX\s*50\d\d/i.test(g.name) || g.driver >= 570)) return { cuda: true, index: "cu128" };
+    if (g.driver >= 528) return { cuda: true, index: "cu126" };
+    if (g.driver >= 452) return { cuda: true, index: "cu118", why: "Driver de NVIDIA algo viejo: conviene actualizarlo." };
+    return { cuda: false, why: "Driver de NVIDIA muy viejo (" + g.driver + "): se usará el procesador. Actualízalo para usar la tarjeta." };
+  };
+  // Espacio libre (GB) en el disco donde se instala el motor
+  E.freeGB = async function () {
+    var drive = (BASE.match(/^([A-Za-z]):/) || [])[1] || "C";
+    var r = await E.run("powershell.exe", ["-NoProfile", "-Command", "[math]::Round((Get-PSDrive " + drive + ").Free/1GB,1)"], { cwd: AS.node.os.tmpdir() });
+    var n = parseFloat(r.out);
+    return isNaN(n) ? -1 : n;
+  };
+
   E.installSteps = [
     { id: "uv", label: "Descargar el instalador" },
     { id: "py", label: "Instalar Python (privado, no toca tu sistema)" },
@@ -127,15 +161,17 @@
 
     // 3. GPU
     ui.step("gpu", "run");
-    var smi = await E.run("nvidia-smi", ["--query-gpu=name", "--format=csv,noheader"]);
-    var gpuName = smi.code === 0 ? smi.out.trim().split(/\r?\n/)[0] : "";
-    log(gpuName ? "Tarjeta NVIDIA: " + gpuName : "No encontré tarjeta NVIDIA: se usará el procesador (más lento).");
+    var g = await E.detectGPU();
+    var plan = E.torchPlan(g);
+    var gpuName = plan.cuda ? g.name : "";
+    log(g.nvidia ? "Tarjeta: " + g.name + " · " + g.vramGB + " GB · driver " + g.driver : "Tarjeta: " + (g.name || "no detectada"));
+    if (plan.why) log(plan.why);
     ui.step("gpu", "ok");
 
     // 4. PyTorch
     ui.step("torch", "run");
     var targs = ["pip", "install", "--python", E.py, "torch"];
-    if (gpuName) targs.push("--index-url", TORCH_CUDA_INDEX);
+    if (plan.cuda) targs.push("--index-url", TORCH_INDEX + plan.index);
     var r4 = await E.run(E.uv, targs, { env: env, onLine: log });
     if (r4.code !== 0) fail("torch", "Falló la instalación de PyTorch.\n" + r4.err.slice(-800));
     ui.step("torch", "ok");
@@ -160,7 +196,7 @@
     if (r7.code !== 0) fail("model", "No se pudo descargar el modelo.\n" + r7.err.slice(-800));
     ui.step("model", "ok");
 
-    var state = { deps: DEPS_VERSION, installedAt: new Date().toISOString(), gpu: st.gpu || "", cuda: !!st.cuda, torch: st.torch, separator: st.audio_separator };
+    var state = { deps: DEPS_VERSION, installedAt: new Date().toISOString(), gpu: st.gpu || g.name || "", cuda: !!st.cuda, torch: st.torch, separator: st.audio_separator };
     fs.writeFileSync(E.stateFile, JSON.stringify(state, null, 2));
     return state;
   };
@@ -173,14 +209,18 @@
 
   // Corre un trabajo de separación. on(evento) recibe los eventos JSON del motor
   // y on({ev:"pct", p}) con el avance del paso actual.
-  E.separate = function (job, on) {
+  E.separate = function (job, on, opts) {
+    opts = opts || {};
     mkdirp(E.jobs);
     job.models_dir = E.models;
     var jf = path.join(E.jobs, "job-" + Date.now() + ".json");
     fs.writeFileSync(jf, JSON.stringify(job), "utf8");
     var lastPct = -1;
+    var env = uvEnv();
+    if (opts.cpu) env.CUDA_VISIBLE_DEVICES = "-1";
     return E.run(E.py, ["-u", E.script, "--job", jf], {
       track: true,
+      env: env,
       onLine: function (line, isErr) {
         if (!isErr && line.charAt(0) === "{") {
           try { on(JSON.parse(line)); } catch (e) {}

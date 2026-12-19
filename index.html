@@ -31,9 +31,14 @@
         <p class="sub">Separa y limpia audio con IA, en tu PC</p>
       </div>
     </div>
-    <button id="engineChip" class="chip-status" title="Estado del motor">
-      <span class="dot"></span><span id="engineText">Revisando…</span>
-    </button>
+    <div class="top-actions">
+      <button id="engineChip" class="chip-status" title="Estado del motor">
+        <span class="dot"></span><span id="engineText">Revisando…</span>
+      </button>
+      <button id="gearBtn" class="icon-btn" title="Configuración">
+        <svg viewBox="0 0 24 24"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.5 7.5 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.5 7.5 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.5 7.5 0 0 0 2.6-1.5l2.4 1 2-3.4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
   </header>
 
   <div id="updateBar" class="update-bar" hidden>
@@ -46,9 +51,89 @@
     <div class="card hero">
       <h2 id="setupTitle">Falta un paso: instalar el motor</h2>
       <p id="setupText">Audio Splitter usa modelos de IA que corren en tu computadora, sin subir nada a internet. Se instalan una sola vez (unos 4–5&nbsp;GB, entre 5 y 15 minutos según tu internet).</p>
+      <div class="gpu-info" id="gpuInfo">Revisando tu computadora…</div>
       <ul class="steps" id="setupSteps"></ul>
       <div class="log" id="setupLog"></div>
       <button id="installBtn" class="btn-primary">Instalar motor</button>
+    </div>
+  </section>
+
+  <!-- ============ Primera configuración ============ -->
+  <section id="wizard" class="setup" hidden>
+    <div class="card hero wiz">
+      <div class="wiz-top">
+        <span class="wiz-kicker" id="wizKicker">Configuración · 1 de 3</span>
+        <div class="dots" id="wizDots"><i></i><i></i><i></i></div>
+      </div>
+
+      <div class="wiz-step" data-step="1">
+        <p class="wiz-hello" id="wizHello">¡Hola! Antes de empezar, tres preguntas rápidas para dejar Audio Splitter a tu gusto.</p>
+        <h2>¿Dónde guardo los audios?</h2>
+        <p class="wiz-sub">Lo puedes cambiar cuando quieras desde el panel.</p>
+        <div class="choices" id="wSave">
+          <button class="choice" data-v="project"><b>Carpeta del proyecto</b><small>En una carpeta “Audio Splitter” junto a tu archivo de Premiere.</small></button>
+          <button class="choice" data-v="source"><b>Junto al clip original</b><small>En la misma carpeta donde está cada video o audio.</small></button>
+          <button class="choice" data-v="custom"><b>Siempre en la misma carpeta</b><small>Tú eliges cuál.</small></button>
+        </div>
+        <div class="path-line" id="wFixedLine" hidden>
+          <span class="path" id="wFixedPath">Ninguna carpeta elegida</span>
+          <button class="btn-mini ghost" id="wPick">Elegir</button>
+        </div>
+      </div>
+
+      <div class="wiz-step" data-step="2" hidden>
+        <h2>¿Cómo nombro los archivos?</h2>
+        <p class="wiz-sub">Cada archivo lleva su tipo (voz, música…) para que no se confundan.</p>
+        <div class="choices" id="wName">
+          <button class="choice" data-v="prefix"><b>Un nombre fijo + número</b><small id="exPrefix"></small></button>
+          <button class="choice" data-v="clip"><b>El nombre del clip</b><small id="exClip"></small></button>
+          <button class="choice" data-v="clipn"><b>El nombre del clip + número</b><small id="exClipn"></small></button>
+          <button class="choice" data-v="custom"><b>Personalizado</b><small>Arma tu propio formato con piezas</small></button>
+        </div>
+        <div class="field" id="wPrefixRow" hidden>
+          <label for="wPrefix">Nombre fijo</label>
+          <input id="wPrefix" type="text" spellcheck="false" maxlength="60" placeholder="Ej. GrupoW">
+        </div>
+        <div class="field" id="wCustomRow" hidden>
+          <label for="wTemplate">Formato</label>
+          <input id="wTemplate" type="text" spellcheck="false" maxlength="120" placeholder="{proyecto}_{clip}_{tipo}_{n}">
+          <div class="tokens" id="wTokens">
+            <button data-t="{clip}">Clip</button><button data-t="{tipo}">Tipo</button><button data-t="{n}">Número</button>
+            <button data-t="{proyecto}">Proyecto</button><button data-t="{secuencia}">Secuencia</button><button data-t="{fecha}">Fecha</button><button data-t="{prefijo}">Nombre fijo</button>
+          </div>
+        </div>
+        <div class="row">
+          <span class="row-text"><b>Escribir el tipo en</b></span>
+          <div class="seg" id="wLang"><button data-v="es">Español</button><button data-v="en">Inglés</button></div>
+        </div>
+        <div class="preview" id="wPreview"></div>
+      </div>
+
+      <div class="wiz-step" data-step="3" hidden>
+        <h2>¿Qué hago cuando termine?</h2>
+        <p class="wiz-sub">Así quedan los audios separados en Premiere.</p>
+        <div class="choices" id="wDest">
+          <button class="choice" data-v="timeline"><b>Ponerlos en la timeline</b><small>En pistas nuevas, alineados debajo del clip original.</small></button>
+          <button class="choice" data-v="project"><b>Solo importarlos al proyecto</b><small>Quedan en un bin; tú los acomodas.</small></button>
+        </div>
+        <label class="row" id="wMuteRow">
+          <span class="row-text"><b>Silenciar el audio original</b><small>Lo desactiva, no lo borra</small></span>
+          <span class="switch"><input type="checkbox" id="wMute"><i></i></span>
+        </label>
+        <div class="row">
+          <span class="row-text"><b>Formato</b><small>FLAC pesa la mitad, misma calidad</small></span>
+          <div class="seg" id="wFormat"><button data-v="wav">WAV</button><button data-v="flac">FLAC</button></div>
+        </div>
+      </div>
+
+      <div class="wiz-nav">
+        <button class="btn-mini ghost" id="wBack">Atrás</button>
+        <button class="btn-primary" id="wNext">Siguiente</button>
+      </div>
+      <div class="wiz-foot">
+        <button class="link-btn small" id="wCancel" hidden>Cancelar</button>
+        <span>VibeCoded by <b>Chus</b> – with Claude Opus 5.5</span>
+      </div>
     </div>
   </section>
 
@@ -141,6 +226,18 @@
           <span class="row-text"><b>Formato</b><small>FLAC pesa la mitad, misma calidad</small></span>
           <div class="seg" id="segFormat"><button data-v="wav">WAV</button><button data-v="flac">FLAC</button></div>
         </div>
+        <label class="row">
+          <span class="row-text"><b>Usar solo el procesador</b><small>Si tu tarjeta de video da errores o se queda sin memoria</small></span>
+          <span class="switch"><input type="checkbox" id="optCPU"><i></i></span>
+        </label>
+        <label class="row">
+          <span class="row-text"><b>Modo TubeScience</b><small>En jobs de TS: 04_Audio, bin 04_Voiceover y nombres GenAI_VO</small></span>
+          <span class="switch"><input type="checkbox" id="optTS"><i></i></span>
+        </label>
+        <div class="row">
+          <span class="row-text"><b>Nombres de archivo</b><small id="nameHint">…</small></span>
+          <button class="btn-mini ghost" id="reconfigBtn">Cambiar</button>
+        </div>
         <div class="row">
           <span class="row-text"><b>Motor de IA</b><small>Python, modelos y registro</small></span>
           <button class="btn-mini ghost" id="openModelsBtn">Abrir carpeta</button>
@@ -185,7 +282,7 @@
       </div>
     </div>
     <div class="tag">
-      <span>VibeCoded by <b>Chus</b> – with Claude Opus 5.5 · Version <span id="verTag">0.1.4</span></span>
+      <span>VibeCoded by <b>Chus</b> – with Claude Opus 5.5 · Version <span id="verTag">0.2.0</span></span>
       <button id="checkUpd" class="link-btn small">Buscar actualizaciones</button>
     </div>
   </footer>

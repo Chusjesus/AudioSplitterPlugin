@@ -1,5 +1,5 @@
 {
-  "version": "0.1.4",
-  "notes": "Nombres GenAI_VO_..._Voice_001 y, en jobs de TubeScience, importación al bin 04_Audio > 04_Voiceover.",
+  "version": "0.2.0",
+  "notes": "Primera configuración (carpeta y nombres a tu gusto), detección de tarjeta de video, opción de usar solo el procesador, Modo TubeScience como ajuste e instalador para compartir.",
   "ref": "main"
 }

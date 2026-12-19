@@ -23,7 +23,9 @@
   };
   var DEFAULT_KEEP = { vm: ["voz", "musica"], full: ["voz", "musica", "ruido", "eco"], "4s": ["voz", "bateria", "bajo", "otros"], "6s": ["voz", "bateria", "bajo", "guitarra", "piano", "otros"], clean: ["voz"] };
 
-  var S = AS.store.get("settings", null) || {};
+  var stored = AS.store.get("settings", null);
+  var hadSettings = !!stored;          // quien ya usaba el panel antes de la v0.2 (Chus)
+  var S = stored || {};
   S.mode = S.mode || "vm";
   S.keep = S.keep || JSON.parse(JSON.stringify(DEFAULT_KEEP));
   S.denoise = S.denoise || false;
@@ -35,12 +37,21 @@
   S.format = S.format || "wav";
   S.save = S.save || "project";          // project | source | custom
   S.customDirs = S.customDirs || {};     // carpeta elegida, por proyecto
+  S.fixedDir = S.fixedDir || "";         // carpeta fija (asistente)
+  S.forceCPU = !!S.forceCPU;
+  if (S.tsMode === undefined) S.tsMode = hadSettings;
+  if (S.setupDone === undefined) S.setupDone = hadSettings;
+  if (!S.naming) S.naming = hadSettings
+    ? { preset: "prefix", prefix: "GenAI_VO_AudioSplitter", template: "{clip}_{tipo}", lang: "en" }
+    : { preset: "clip", prefix: "AudioSplitter", template: "{clip}_{tipo}", lang: "es" };
   function save() { AS.store.set("settings", S); }
+  save();
 
   var clips = [];
   var busy = false, cancelled = false;
   var lastOutDir = "";
   var projectPath = "";
+  var seqName = "";
 
   // ---------------------------------------------------------- utilidades --
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
@@ -61,6 +72,42 @@
     toastTimer = setTimeout(function () { t.hidden = true; }, bad ? 9000 : 4200);
   }
   function safeName(s) { return String(s).replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "clip"; }
+
+  // ---------------------------------------------------------- nombres --
+  var PRESETS = { prefix: "{prefijo}_{tipo}_{n}", clip: "{clip}_{tipo}", clipn: "{clip}_{tipo}_{n}" };
+  var TIPO_EJ = { en: ["Voice", "Music"], es: ["Voz", "Musica"] };
+  function templateOf(n) {
+    n = n || S.naming;
+    return n.preset === "custom" ? (String(n.template || "").trim() || "{clip}_{tipo}") : PRESETS[n.preset] || PRESETS.clip;
+  }
+  function cleanTok(v) { return String(v || "").replace(/\.[A-Za-z0-9]{2,6}$/, "").replace(/[\\/:*?"<>|]+/g, "_").replace(/\s+/g, " ").trim(); }
+  function today() { var d = new Date(); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+  // Llena todo menos {tipo} y {n}, que los pone el motor
+  function fillTemplate(tpl, clipName, n) {
+    n = n || S.naming;
+    var vals = {
+      "{prefijo}": cleanTok(n.prefix) || "AudioSplitter",
+      "{clip}": cleanTok(clipName) || "clip",
+      "{proyecto}": cleanTok(projectPath ? path.basename(projectPath) : "") || "Proyecto",
+      "{secuencia}": cleanTok(seqName) || "Secuencia",
+      "{fecha}": today()
+    };
+    var out = tpl;
+    Object.keys(vals).forEach(function (k) { out = out.split(k).join(vals[k]); });
+    out = out.replace(/_{2,}/g, "_").replace(/^[_\s-]+|[_\s-]+$/g, "");
+    if (out.indexOf("{tipo}") < 0) out += "_{tipo}";
+    return out;
+  }
+  function tsActive() { return S.tsMode && !!tsScan().dir; }
+  function nameTemplateFor(clipName) {
+    if (tsActive()) {
+      var ts = tsScan();
+      return "GenAI_VO_AdobePodcast" + (ts.code ? "_" + ts.code.job + "_" + ts.code.brand : "") + "_{tipo}_{n}";
+    }
+    return fillTemplate(templateOf(), clipName);
+  }
+  function previewName(tpl, tipo, num) { return tpl.split("{tipo}").join(tipo).split("{n}").join(num || "001"); }
+  function langFor() { return tsActive() ? "en" : (S.naming.lang || "es"); }
 
   // Stems disponibles según modo y limpieza
   function stemsFor(mode) {
@@ -133,6 +180,8 @@
     setSeg("segFormat", S.format);
     $("optMute").checked = S.mute;
     $("muteRow").hidden = S.dest !== "timeline";
+    $("optCPU").checked = S.forceCPU;
+    $("optTS").checked = S.tsMode;
   }
 
   function renderClips() {
@@ -155,6 +204,7 @@
       list.innerHTML = show.join("") + (odd ? '<div class="clip-warn">⚠ ' + odd + " clip(s) con velocidad cambiada: los stems salen a velocidad normal.</div>" : "");
     }
     updateRunButton();
+    if (!$("main").hidden) renderSave();
   }
 
   function updateRunButton() {
@@ -187,6 +237,7 @@
   }
   var tsCache = { key: null, dir: "", code: null };
   function tsScan() {
+    if (!S.tsMode) return { key: projectPath, dir: "", code: null };
     if (tsCache.key === projectPath) return tsCache;
     tsCache = { key: projectPath, dir: "", code: null };
     if (!projectPath) return tsCache;
@@ -208,12 +259,7 @@
     return tsCache;
   }
   function tsAudioDir() { return tsScan().dir; }
-  function namingPrefix() {
-    var ts = tsScan();
-    if (!ts.dir) return "GenAI_VO_AudioSplitter";
-    return "GenAI_VO_AdobePodcast" + (ts.code ? "_" + ts.code.job + "_" + ts.code.brand : "");
-  }
-  function customDir() { return S.customDirs[projKey()] || ""; }
+  function customDir() { return S.customDirs[projKey()] || S.fixedDir || ""; }
   function renderSave() {
     setSeg("segSave", S.save);
     var el = $("savePath"), txt = "", missing = false;
@@ -230,7 +276,9 @@
       $("tsBadge").innerHTML = "✓ Job de TubeScience" + (ts.code ? " <b>" + esc(ts.code.job) + " · " + esc(ts.code.brand) + "</b>" : " (no encontré el número de job en el nombre)") +
         "<small>Premiere: bin 04_Audio › 04_Voiceover" + (isTS ? " · Disco: 04_Audio › 01_Production_Audio" : "") + "</small>";
     }
-    $("namePreview").textContent = namingPrefix() + "_Voice_001." + S.format;
+    var sample = clips[0] ? clips[0].name : "Entrevista.mp4";
+    $("namePreview").textContent = previewName(nameTemplateFor(sample), TIPO_EJ[langFor()][0]) + "." + S.format;
+    $("nameHint").textContent = tsActive() ? "Job de TS: GenAI_VO_AdobePodcast_…" : previewName(fillTemplate(templateOf(), "Entrevista"), TIPO_EJ[S.naming.lang || "es"][0]);
     $("pickDir").hidden = S.save !== "custom";
     $("pickDir").textContent = customDir() ? "Cambiar" : "Elegir";
   }
@@ -258,8 +306,7 @@
   function outDirFor(c) {
     if (S.save === "source") return path.dirname(c.path);
     if (S.save === "custom") return customDir();
-    if (tsAudioDir()) return tsAudioDir();
-    return path.join(projectRoot(), safeName(c.name.replace(/\.[^.]+$/, "")));
+    return projectRoot();
   }
   async function refreshProject() {
     var info = await AS.hostJSON("AS_info()");
@@ -277,6 +324,7 @@
       clips = [];
       if (manual) toast(r && r.code === "no_sequence" ? "Abre una secuencia primero." : "No pude leer la selección.", true);
     } else {
+      seqName = r.sequence || seqName;
       if (r.projectPath !== undefined && r.projectPath !== projectPath) { projectPath = r.projectPath; renderSave(); }
       var key = JSON.stringify(r.items.map(function (c) { return c.nodeId + c["in"] + c.out; }));
       if (key === JSON.stringify(clips.map(function (c) { return c.nodeId + c["in"] + c.out; })) && !manual) return;
@@ -317,13 +365,13 @@
     }
     var modeName = MODES[S.mode].name;
     var jobClips = clips.map(function (c, i) {
-      return { id: i, name: c.name, path: c.path, "in": c["in"], out: c.out, outdir: outDirFor(c) };
+      return { id: i, name: c.name, path: c.path, "in": c["in"], out: c.out, outdir: outDirFor(c), name_template: nameTemplateFor(c.name) };
     });
     lastOutDir = jobClips[0].outdir;
     var cleanOn = $("optDenoise").checked;
     var job = {
       mode: S.mode, keep: keep,
-      naming: { prefix: namingPrefix() },
+      naming: { lang: langFor() },
       denoise: cleanOn ? S.denoiseLevel : "off",
       dereverb: S.dereverb,
       quality: S.quality, format: S.format,
@@ -345,7 +393,7 @@
       else if (ev.ev === "clip_done") { results[ev.i] = ev.files; }
       else if (ev.ev === "error") { problems.push((jobClips[ev.i] ? jobClips[ev.i].name : "Clip") + ": " + ev.msg); }
       else if (ev.ev === "fatal") { problems.push("Motor: " + ev.msg); }
-    });
+    }, { cpu: S.forceCPU });
 
     if (cancelled) {
       busy = false; showDock("idle"); updateRunButton();
@@ -369,7 +417,7 @@
     var placed = { imported: 0, placed: 0, problems: [] };
     if (items.length) {
       setProgress("Importando a Premiere…", 1);
-      var payload = JSON.stringify({ toTimeline: S.dest === "timeline", muteOriginal: S.dest === "timeline" && S.mute, tsBins: !!tsAudioDir(), items: items });
+      var payload = JSON.stringify({ toTimeline: S.dest === "timeline", muteOriginal: S.dest === "timeline" && S.mute, tsBins: tsActive(), items: items });
       placed = await AS.hostJSON("AS_place(" + AS.jsStr(payload) + ")");
       if (!placed || !placed.ok) { problems.push("Premiere: " + (placed && placed.msg)); placed = { imported: 0, placed: 0, problems: [] }; }
     }
@@ -389,8 +437,9 @@
     var chip = $("engineChip");
     if (!st.installed) { chip.className = "chip-status bad"; $("engineText").textContent = "Motor no instalado"; return; }
     if (st.cuda) { chip.className = "chip-status ok"; $("engineText").textContent = (st.gpu || "GPU").replace(/NVIDIA GeForce /i, ""); }
-    else { chip.className = "chip-status warn"; $("engineText").textContent = "Procesador (sin GPU)"; }
-    chip.title = "Motor listo · PyTorch " + (st.torch || "") + " · audio-separator " + (st.separator || "");
+    else { chip.className = "chip-status warn"; $("engineText").textContent = "Procesador"; }
+    if (st.cuda && S.forceCPU) { chip.className = "chip-status warn"; $("engineText").textContent = "Procesador (forzado)"; }
+    chip.title = "Motor listo · " + (st.gpu || "") + " · PyTorch " + (st.torch || "") + " · audio-separator " + (st.separator || "");
   }
 
   function showSetup(st) {
@@ -403,10 +452,25 @@
     $("setupSteps").innerHTML = E.installSteps.map(function (s) {
       return '<li id="st-' + s.id + '"><span class="st"></span>' + s.label + "</li>";
     }).join("");
+    $("wizard").hidden = true;
+    describeComputer();
+  }
+  async function describeComputer() {
+    var el = $("gpuInfo");
+    try {
+      var g = await E.detectGPU(), plan = E.torchPlan(g), free = await E.freeGB();
+      var html = "Tu tarjeta: <b>" + esc(g.name || "no detectada") + "</b>" + (g.vramGB ? " (" + g.vramGB + " GB)" : "") + "<br>";
+      html += plan.cuda ? '<span class="good">✓ La IA usará tu tarjeta: va rápido.</span>'
+                        : '<span class="meh">● La IA usará el procesador: funciona, pero más lento.</span>';
+      if (plan.why && plan.cuda) html += '<br><span class="meh">' + esc(plan.why) + "</span>";
+      if (!plan.cuda && plan.why) html += "<br><small>" + esc(plan.why) + "</small>";
+      if (free >= 0 && free < 7) html += '<br><span class="meh">⚠ Solo tienes ' + free + " GB libres; se necesitan unos 6 GB.</span>";
+      el.innerHTML = html;
+    } catch (e) { el.textContent = ""; }
   }
 
   function showMain() {
-    $("setup").hidden = true; $("main").hidden = false; $("dock").hidden = false;
+    $("setup").hidden = true; $("wizard").hidden = true; $("main").hidden = false; $("dock").hidden = false;
     renderAll();
     refreshProject();
     readSelection(false);
@@ -466,6 +530,138 @@
     $("tokenInput").placeholder = U.hasToken() ? "Token guardado (pega otro para cambiarlo, vacío para borrar)" : "Token de GitHub (solo si el repo es privado)";
   }
 
+  // ---------------------------------------------------------- asistente --
+  var W = null, wStep = 1, wFromGear = false;
+  function showWizard(fromGear) {
+    wFromGear = !!fromGear;
+    W = {
+      save: S.save === "custom" && !S.fixedDir && S.customDirs[projKey()] ? "custom" : S.save,
+      fixedDir: S.fixedDir || customDir(),
+      naming: JSON.parse(JSON.stringify(S.naming)),
+      dest: S.dest, mute: S.mute, format: S.format
+    };
+    wStep = 1;
+    $("wizard").hidden = false; $("setup").hidden = true; $("main").hidden = true; $("dock").hidden = true;
+    $("wizHello").hidden = wFromGear;
+    $("wCancel").hidden = !wFromGear;
+    $("wPrefix").value = W.naming.prefix || "";
+    $("wTemplate").value = W.naming.template || "{clip}_{tipo}";
+    renderWizard();
+  }
+  function setChoice(id, v) {
+    Array.prototype.forEach.call($(id).querySelectorAll(".choice"), function (b) { b.classList.toggle("on", b.getAttribute("data-v") === v); });
+  }
+  function renderWizard() {
+    Array.prototype.forEach.call(document.querySelectorAll(".wiz-step"), function (el) { el.hidden = +el.getAttribute("data-step") !== wStep; });
+    Array.prototype.forEach.call($("wizDots").children, function (d, i) { d.classList.toggle("on", i < wStep); });
+    $("wizKicker").textContent = (wFromGear ? "Configuración" : "Bienvenido") + " · " + wStep + " de 3";
+    $("wBack").style.display = wStep > 1 ? "" : "none";
+    $("wNext").textContent = wStep < 3 ? "Siguiente" : (wFromGear ? "Guardar" : "Listo, empezar");
+    // Paso 1
+    setChoice("wSave", W.save);
+    $("wFixedLine").hidden = W.save !== "custom";
+    $("wFixedPath").textContent = W.fixedDir || "Ninguna carpeta elegida";
+    $("wFixedPath").className = "path" + (W.fixedDir ? "" : " missing");
+    $("wPick").textContent = W.fixedDir ? "Cambiar" : "Elegir";
+    // Paso 2
+    setChoice("wName", W.naming.preset);
+    setSeg("wLang", W.naming.lang || "es");
+    $("wPrefixRow").hidden = W.naming.preset !== "prefix";
+    $("wCustomRow").hidden = W.naming.preset !== "custom";
+    var t = TIPO_EJ[W.naming.lang || "es"];
+    var ex = function (preset) { return "<code>" + esc(previewName(fillTemplate(PRESETS[preset], "Entrevista.mp4", W.naming), t[0])) + ".wav</code>"; };
+    $("exPrefix").innerHTML = ex("prefix");
+    $("exClip").innerHTML = ex("clip");
+    $("exClipn").innerHTML = ex("clipn");
+    var tpl = fillTemplate(templateOf(W.naming), "Entrevista.mp4", W.naming);
+    var html = "Así se van a llamar, por ejemplo:<br><code>" + esc(previewName(tpl, t[0], "001")) + ".wav</code><br><code>" +
+      esc(previewName(tpl, t[1], tpl.indexOf("{n}") >= 0 ? "001" : "")) + ".wav</code>";
+    if (W.naming.preset === "custom" && templateOf(W.naming).indexOf("{tipo}") < 0) html += '<br><span class="warn">Le agrego el tipo al final para que los archivos no se encimen.</span>';
+    if (tpl.indexOf("{n}") < 0) html += "<br><small>Si ya existe un archivo igual, se le agrega (2), (3)…</small>";
+    $("wPreview").innerHTML = html;
+    // Paso 3
+    setChoice("wDest", W.dest);
+    $("wMuteRow").hidden = W.dest !== "timeline";
+    $("wMute").checked = W.mute;
+    setSeg("wFormat", W.format);
+  }
+  async function wizardPick() {
+    var picked = "";
+    try {
+      if (window.cep && window.cep.fs && window.cep.fs.showOpenDialogEx) {
+        var r = window.cep.fs.showOpenDialogEx(false, true, "Elige la carpeta para tus audios separados", W.fixedDir || "");
+        if (r && r.data && r.data.length) picked = r.data[0];
+        else if (r && r.err === 0) return;
+      }
+    } catch (e) {}
+    if (!picked) { var h = await AS.hostJSON("AS_pickFolder(" + AS.jsStr(W.fixedDir || "") + ")"); picked = h && h.ok ? h.path : ""; }
+    if (picked) { W.fixedDir = picked; renderWizard(); }
+  }
+  function wizardNext() {
+    if (wStep === 1 && W.save === "custom" && !W.fixedDir) { toast("Elige la carpeta, o escoge otra opción."); return wizardPick(); }
+    if (wStep === 2) {
+      W.naming.prefix = $("wPrefix").value.trim() || "AudioSplitter";
+      W.naming.template = $("wTemplate").value.trim() || "{clip}_{tipo}";
+    }
+    if (wStep < 3) { wStep++; renderWizard(); return; }
+    // Guardar
+    S.save = W.save;
+    if (W.save === "custom") S.fixedDir = W.fixedDir;
+    S.naming = W.naming;
+    S.dest = W.dest; S.mute = W.mute; S.format = W.format;
+    S.setupDone = true;
+    save();
+    toast(wFromGear ? "Configuración guardada." : "¡Listo! Configuración guardada.");
+    var st = E.state();
+    $("wizard").hidden = true;
+    if (!st.installed || st.outdated) showSetup(st); else showMain();
+  }
+  function bindWizard() {
+    $("wSave").addEventListener("click", function (e) {
+      var b = e.target.closest(".choice"); if (!b) return;
+      W.save = b.getAttribute("data-v"); renderWizard();
+      if (W.save === "custom" && !W.fixedDir) wizardPick();
+    });
+    $("wPick").addEventListener("click", wizardPick);
+    $("wName").addEventListener("click", function (e) {
+      var b = e.target.closest(".choice"); if (!b) return;
+      W.naming.preset = b.getAttribute("data-v"); renderWizard();
+      if (W.naming.preset === "prefix") $("wPrefix").focus();
+      if (W.naming.preset === "custom") $("wTemplate").focus();
+    });
+    $("wPrefix").addEventListener("input", function () { W.naming.prefix = this.value; renderWizard(); });
+    $("wTemplate").addEventListener("input", function () { W.naming.template = this.value; renderWizard(); });
+    $("wTokens").addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      var inp = $("wTemplate"), tok = b.getAttribute("data-t");
+      var v = inp.value, a = inp.selectionStart != null ? inp.selectionStart : v.length, z = inp.selectionEnd != null ? inp.selectionEnd : v.length;
+      var sep = a > 0 && !/[_\s-]$/.test(v.slice(0, a)) ? "_" : "";
+      inp.value = v.slice(0, a) + sep + tok + v.slice(z);
+      inp.focus(); inp.selectionStart = inp.selectionEnd = a + sep.length + tok.length;
+      W.naming.template = inp.value; renderWizard();
+    });
+    $("wLang").addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      W.naming.lang = b.getAttribute("data-v"); renderWizard();
+    });
+    $("wDest").addEventListener("click", function (e) {
+      var b = e.target.closest(".choice"); if (!b) return;
+      W.dest = b.getAttribute("data-v"); renderWizard();
+    });
+    $("wMute").addEventListener("change", function () { W.mute = this.checked; });
+    $("wFormat").addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      W.format = b.getAttribute("data-v"); renderWizard();
+    });
+    $("wBack").addEventListener("click", function () { if (wStep > 1) { wStep--; renderWizard(); } });
+    $("wNext").addEventListener("click", wizardNext);
+    $("wCancel").addEventListener("click", function () {
+      var st = E.state();
+      $("wizard").hidden = true;
+      if (!st.installed || st.outdated) showSetup(st); else showMain();
+    });
+  }
+
   // ---------------------------------------------------------- eventos --
   function bind() {
     $("modes").addEventListener("click", function (e) {
@@ -504,6 +700,13 @@
     segBind("segQuality", "quality");
     segBind("segFormat", "format", renderSave);
     $("optMute").addEventListener("change", function () { S.mute = this.checked; save(); });
+    $("optCPU").addEventListener("change", function () {
+      S.forceCPU = this.checked; save(); showEngine(E.state());
+      toast(S.forceCPU ? "Usará solo el procesador (más lento, pero sin errores de tarjeta)." : "Volverá a usar tu tarjeta de video.");
+    });
+    $("optTS").addEventListener("change", function () { S.tsMode = this.checked; save(); tsCache.key = null; renderSave(); });
+    $("reconfigBtn").addEventListener("click", function () { showWizard(true); });
+    $("gearBtn").addEventListener("click", function () { if (!busy) showWizard(true); });
     $("refreshBtn").addEventListener("click", function () {
       var b = this; b.classList.remove("spin"); void b.offsetWidth; b.classList.add("spin");
       readSelection(true);
@@ -553,9 +756,12 @@
     renderUpdHint();
     await AS.reloadHost();
     bind();
+    bindWizard();
     var st = E.state();
     showEngine(st);
-    if (!st.installed || st.outdated) showSetup(st); else showMain();
+    if (!S.setupDone) showWizard(false);
+    else if (!st.installed || st.outdated) showSetup(st);
+    else showMain();
     var last = AS.store.get("lastUpdateCheck", 0);
     if (Date.now() - last > 6 * 3600 * 1000) setTimeout(function () { checkUpdates(false); }, 2500);
   }

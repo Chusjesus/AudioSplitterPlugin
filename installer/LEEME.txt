@@ -1,0 +1,34 @@
+AUDIO SPLITTER para Premiere Pro
+VibeCoded by Chus - with Claude Opus 5.5
+
+Separa la voz, la musica, el ruido y el eco de tus clips con IA,
+directo en Premiere y sin subir nada a internet.
+
+QUE NECESITAS
+- Windows 10 u 11
+- Premiere Pro 2022 o mas nuevo
+- Unos 6 GB libres en el disco C:
+- Internet la primera vez (para descargar el motor de IA)
+- Ideal: tarjeta NVIDIA. Sin NVIDIA tambien funciona, pero mas lento.
+
+COMO INSTALAR
+1. Descomprime este zip (clic derecho > Extraer todo).
+2. Doble clic en "Instalar Audio Splitter.cmd".
+   Si Windows muestra "Windows protegio tu PC", da clic en
+   "Mas informacion" > "Ejecutar de todas formas".
+3. Cierra y vuelve a abrir Premiere Pro.
+4. Ventana > Extensiones > Audio Splitter.
+5. Contesta las 3 preguntas (donde guardar, como nombrar, etc.)
+   y dale "Instalar motor". La primera vez tarda de 5 a 15 minutos.
+
+COMO SE USA
+1. Selecciona uno o varios clips en la timeline.
+2. Elige el modo (Voz + Musica, Video completo, 4 o 6 instrumentos,
+   o Solo limpiar voz) y que stems quieres traer.
+3. Dale "Separar". Los audios aparecen alineados en pistas nuevas.
+
+El engrane de arriba a la derecha vuelve a abrir la configuracion.
+El panel se actualiza solo: cuando haya version nueva te sale un aviso.
+
+PARA DESINSTALAR
+Doble clic en "Desinstalar Audio Splitter.cmd".

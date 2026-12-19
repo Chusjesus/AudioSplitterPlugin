@@ -3,6 +3,22 @@
 Panel para Adobe Premiere Pro que separa y limpia audio con IA, todo en tu PC.
 Layon Studio · VibeCoded by Chus – with Claude Opus 5.5
 
+## Instalar (para compartir)
+En `installer/` está todo para instalarlo en otra PC con Windows:
+`Instalar Audio Splitter.cmd` copia el panel, activa los paneles propios en Premiere
+(PlayerDebugMode) y, si no encuentra los archivos junto a él, descarga la última versión de este repositorio.
+`LEEME.txt` trae los pasos para quien lo recibe, y `Desinstalar Audio Splitter.cmd` lo quita.
+
+## Configuración
+La primera vez el panel pregunta dónde guardar los audios, cómo nombrarlos
+(nombre fijo + número, nombre del clip, o un formato propio con {clip} {tipo} {n} {proyecto} {secuencia} {fecha} {prefijo})
+y qué hacer al terminar. El engrane vuelve a abrir estas preguntas.
+En Opciones avanzadas: usar solo el procesador y Modo TubeScience.
+
+## Tarjeta de video
+- NVIDIA: usa CUDA. Elige cu128, cu126 o cu118 según el modelo y el driver (GTX 9xx/10xx usan cu126).
+- AMD, Intel o NVIDIA muy antigua: usa el procesador (más lento).
+
 ## Qué hace
 - Voz + Música, Video completo (voz, música y efectos, ruido, eco), 4 y 6 instrumentos, y Solo limpiar voz.
 - Lee los clips seleccionados en la timeline, separa solo el tramo usado y regresa los stems alineados en pistas nuevas.
